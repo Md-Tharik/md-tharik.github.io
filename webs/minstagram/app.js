@@ -1154,6 +1154,7 @@ function renderProfile() {
 
   document.getElementById('stat-posts').textContent = String(postsForGrid.length);
   document.getElementById('stat-followers').textContent = followersText;
+  document.getElementById('stat-following').textContent = '0';
   document.getElementById('profile-name').textContent = displayName;
   document.getElementById('profile-bio').textContent = bio;
 
