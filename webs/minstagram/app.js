@@ -94,6 +94,7 @@ let state = loadState();
 let currentUser = null;
 let communityPosts = [];
 let directoryProfiles = [];      // all public profiles from Firestore
+let followsList = [];            // live follow graph ({ followerUid, targetUid })
 let conversations = [];          // currentUser's live conversations
 let unsubConversations = null;
 let unsubThread = null;
@@ -104,6 +105,7 @@ let activeProfileSubTab = 'posts';
 let activePeer = null;           // { kind: 'user'|'static', uid?, displayName, handle, photoURL, verified? }
 let pendingOpenCreate = false;
 let pendingMessagePeer = null;
+let pendingFollowTarget = null;
 let firestoreReady = false;
 let firestoreErrorMsg = '';
 
@@ -334,6 +336,7 @@ document.querySelectorAll('[data-close-dialog]').forEach((btn) => {
   btn.addEventListener('click', () => {
     pendingOpenCreate = false;
     pendingMessagePeer = null;
+    pendingFollowTarget = null;
     closeDialog(document.getElementById(btn.dataset.closeDialog));
   });
 });
@@ -595,6 +598,15 @@ function subscribeCommunityData() {
           viewedProfile = { kind: 'user', ...findUserProfileData(viewedProfile.uid, viewedProfile) };
           renderProfile();
         }
+      },
+      () => {}
+    );
+
+    onSnapshot(
+      query(collection(db, 'follows'), limit(500)),
+      (snapshot) => {
+        followsList = snapshot.docs.map((d) => d.data());
+        if (activeTab === 'profile') renderProfile();
       },
       () => {}
     );
@@ -1079,6 +1091,99 @@ function updateHud() {
   if (popoverVerifyTag) popoverVerifyTag.textContent = state.mintVerified ? '✓' : `${state.celebrityCount}/100`;
 }
 
+function getFollowDocId(followerUid, targetUid) {
+  return `${followerUid}__${targetUid}`;
+}
+
+function isFollowingUser(targetUid) {
+  if (!currentUser || !targetUid) return false;
+  return followsList.some((f) => f.followerUid === currentUser.uid && f.targetUid === targetUid);
+}
+
+function getFollowCounts(uid) {
+  if (!uid) return { followers: 0, following: 0 };
+  let followers = 0;
+  let following = 0;
+  followsList.forEach((f) => {
+    if (f.targetUid === uid) followers++;
+    if (f.followerUid === uid) following++;
+  });
+  return { followers, following };
+}
+
+async function toggleFollow(targetProfile) {
+  if (!targetProfile || targetProfile.kind !== 'user' || !targetProfile.uid) return;
+  if (!currentUser) {
+    pendingFollowTarget = targetProfile;
+    openAuthPrompt(`Sign in with Google to follow ${targetProfile.handle || targetProfile.displayName}.`);
+    return;
+  }
+  if (targetProfile.uid === currentUser.uid || !db) return;
+
+  const followRef = doc(db, 'follows', getFollowDocId(currentUser.uid, targetProfile.uid));
+  const already = isFollowingUser(targetProfile.uid);
+  try {
+    if (already) {
+      await deleteDoc(followRef);
+      showToast(`Unfollowed ${targetProfile.handle || targetProfile.displayName}`);
+    } else {
+      await setDoc(followRef, {
+        followerUid: currentUser.uid,
+        targetUid: targetProfile.uid,
+        createdAt: serverTimestamp()
+      });
+      showToast(`Following ${targetProfile.handle || targetProfile.displayName}`);
+    }
+  } catch (err) {
+    const code = err && err.code ? err.code : '';
+    showToast(code === 'permission-denied'
+      ? 'Publish the updated firestore.rules in Firebase Console to enable Follow.'
+      : `Could not update follow (${code || 'error'}).`);
+  }
+}
+
+function openFollowListModal(mode, targetUid) {
+  if (!targetUid) return;
+  const title = mode === 'followers' ? 'Followers' : 'Following';
+  document.getElementById('info-dialog-title').textContent = title;
+  const body = document.getElementById('info-dialog-body');
+  body.textContent = '';
+
+  const uids = followsList
+    .filter((f) => (mode === 'followers' ? f.targetUid === targetUid : f.followerUid === targetUid))
+    .map((f) => (mode === 'followers' ? f.followerUid : f.targetUid));
+
+  if (uids.length === 0) {
+    body.appendChild(el('p', 'muted-small', mode === 'followers' ? 'No followers yet.' : 'Not following anyone yet.'));
+    openDialog(infoDialog);
+    return;
+  }
+
+  uids.forEach((uid) => {
+    const u = findUserProfileData(uid);
+    const row = el('button', 'account-row');
+    row.type = 'button';
+    const left = el('div', 'account-row-left');
+    const av = el('div', 'account-row-avatar');
+    fillAvatarNode(av, u.photoURL || '', (u.displayName || 'M').charAt(0).toUpperCase(), u.displayName);
+    left.appendChild(av);
+    const meta = el('div', 'account-row-meta');
+    const line = el('span', 'account-row-handle-line');
+    line.appendChild(document.createTextNode(String(u.handle || '@member').replace(/^@/, '')));
+    if (u.mintVerified) line.appendChild(createVerifiedBadge(false));
+    meta.appendChild(line);
+    meta.appendChild(el('span', 'account-row-sub', u.displayName || 'Member'));
+    left.appendChild(meta);
+    row.appendChild(left);
+    row.addEventListener('click', () => {
+      closeDialog(infoDialog);
+      openUserProfile(uid, u);
+    });
+    body.appendChild(row);
+  });
+  openDialog(infoDialog);
+}
+
 function renderProfile() {
   const own = getOwnProfile();
 
@@ -1108,7 +1213,9 @@ function renderProfile() {
   let verified = false;
   let certified = false;
   let postsForGrid = [];
-  let followersText = '1';
+  let followersText = '0';
+  let followingText = '0';
+  let activeUidForStats = '';
 
   const avatarEl = document.getElementById('profile-avatar');
   if (isOwn) {
@@ -1120,7 +1227,10 @@ function renderProfile() {
     verified = own.mintVerified;
     certified = own.certifiedMinstagrammer;
     postsForGrid = currentUser ? communityPosts.filter((p) => p.uid === currentUser.uid) : [];
-    followersText = verified ? '100k*' : (certified ? '4' : '1');
+    activeUidForStats = own.uid;
+    const c = getFollowCounts(own.uid);
+    followersText = String(c.followers);
+    followingText = String(c.following);
     fillAvatarNode(avatarEl, own.photoURL, own.initial, own.displayName);
   } else if (viewedProfile.kind === 'user') {
     displayName = viewedProfile.displayName || 'Member';
@@ -1129,7 +1239,10 @@ function renderProfile() {
     verified = Boolean(viewedProfile.mintVerified);
     certified = Boolean(viewedProfile.certifiedMinstagrammer);
     postsForGrid = communityPosts.filter((p) => p.uid === viewedProfile.uid);
-    followersText = verified ? '100k*' : (certified ? '4' : '1');
+    activeUidForStats = viewedProfile.uid;
+    const c = getFollowCounts(viewedProfile.uid);
+    followersText = String(c.followers);
+    followingText = String(c.following);
     fillAvatarNode(avatarEl, viewedProfile.photoURL || '', displayName.charAt(0).toUpperCase(), displayName);
   } else {
     displayName = viewedProfile.displayName;
@@ -1137,6 +1250,7 @@ function renderProfile() {
     bio = viewedProfile.bio;
     postsForGrid = STATIC_POSTS.filter((p) => p.handle === viewedProfile.rawHandle);
     followersText = '1.2k';
+    followingText = '0';
     avatarEl.textContent = viewedProfile.avatar || 'M';
   }
 
@@ -1154,7 +1268,13 @@ function renderProfile() {
 
   document.getElementById('stat-posts').textContent = String(postsForGrid.length);
   document.getElementById('stat-followers').textContent = followersText;
-  document.getElementById('stat-following').textContent = '0';
+  document.getElementById('stat-following').textContent = followingText;
+  document.getElementById('stat-followers-btn').onclick = () => {
+    if (activeUidForStats) openFollowListModal('followers', activeUidForStats);
+  };
+  document.getElementById('stat-following-btn').onclick = () => {
+    if (activeUidForStats) openFollowListModal('following', activeUidForStats);
+  };
   document.getElementById('profile-name').textContent = displayName;
   document.getElementById('profile-bio').textContent = bio;
 
@@ -1185,6 +1305,15 @@ function renderProfile() {
       pBtn.onclick = () => openAuthPrompt();
       sBtn.hidden = true;
     }
+  } else if (viewedProfile.kind === 'user') {
+    const following = isFollowingUser(viewedProfile.uid);
+    pBtn.textContent = following ? 'Following' : 'Follow';
+    pBtn.className = following ? 'btn-ig-flat' : 'btn-ig-flat is-blue';
+    pBtn.onclick = () => toggleFollow(viewedProfile);
+    sBtn.hidden = false;
+    sBtn.textContent = 'Message';
+    sBtn.className = 'btn-ig-flat';
+    sBtn.onclick = () => startDirectMessage(viewedProfile);
   } else {
     pBtn.textContent = 'Message';
     pBtn.className = 'btn-ig-flat is-blue';
@@ -1825,6 +1954,10 @@ async function handleGoogleSignIn() {
       const target = pendingMessagePeer;
       pendingMessagePeer = null;
       startDirectMessage(target);
+    } else if (pendingFollowTarget) {
+      const target = pendingFollowTarget;
+      pendingFollowTarget = null;
+      toggleFollow(target);
     }
   } catch (err) {
     const code = err && err.code ? err.code : '';

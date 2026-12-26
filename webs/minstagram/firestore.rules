@@ -78,6 +78,18 @@ rules_version = '2';
 //   - text: string (required, 1..500 chars, non-blank after trim)
 //   - createdAt: timestamp (required, must equal request.time on create)
 //
+// Collection: follows
+// Document ID: {followId} (deterministic pair: followerUid + '__' + targetUid)
+// Access: Public read (explicitly requested for live followers/following counts with limit(500);
+//         zero PII — only UIDs and timestamp).
+//         Create: Authenticated follower only (followerUid == request.auth.uid, no self-follow).
+//         Update: Denied (if false; prevents overwriting existing follow edge).
+//         Delete: Follower only (resource.data.followerUid == request.auth.uid).
+// Fields:
+//   - followerUid: string (required, 1..128 non-blank chars, no '__' or '/', must equal request.auth.uid)
+//   - targetUid: string (required, 1..128 non-blank chars, no '__' or '/', must not equal followerUid)
+//   - createdAt: timestamp (required, must equal request.time on create)
+//
 // Note: Because Minstagram is a client-only spoof app without Cloud Functions or
 // custom claims, parody badge fields (isCertifiedPost, verified,
 // certifiedMinstagrammer, celebrityCount, mintVerified) are client-attested and
@@ -341,6 +353,20 @@ service cloud.firestore {
         data.createdAt is timestamp && data.createdAt == request.time;
     }
 
+    function isValidFollow(followId, data) {
+      let allowedFields = [
+        'followerUid',
+        'targetUid',
+        'createdAt'
+      ];
+      return hasExactFields(data, allowedFields) &&
+        isValidParticipantUid(data.followerUid) &&
+        isValidParticipantUid(data.targetUid) &&
+        data.followerUid != data.targetUid &&
+        followId == data.followerUid + '__' + data.targetUid &&
+        data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -430,6 +456,21 @@ service cloud.firestore {
 
         allow update, delete: if false;
       }
+    }
+
+    // Public non-PII follow graph edges (deterministic followerUid__targetUid ID)
+    match /follows/{followId} {
+      // Compatible with client query: query(collection(db, 'follows'), limit(500))
+      allow read: if true;
+
+      allow create: if isAuthenticated() &&
+        isValidFollow(followId, request.resource.data) &&
+        request.resource.data.followerUid == request.auth.uid;
+
+      allow update: if false;
+
+      allow delete: if isAuthenticated() &&
+        resource.data.followerUid == request.auth.uid;
     }
 
     // Default deny for all other collections and subcollections
