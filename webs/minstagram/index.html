@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<link rel="canonical" href="https://mohamedtharik.in/webs/minstagram/" />
+<meta name="robots" content="index, follow, max-image-preview:large" />
+
+<title>Minstagram — Photos Only. Zero Ego. Maximum Mint.</title>
+<meta name="description" content="A parody Instagram web rebuild featuring Google Sign-In, the 3-post Certified Minstagrammer celebration, the 100x 'I'm a celebrity' voice verification gate, and a 10-photo scroll lock.">
+
+<meta property="og:title" content="Minstagram — Photos Only Spoof" />
+<meta property="og:description" content="Post 3 photos for an absurd confetti parade. Say 'I'm a celebrity' 100 times for a crooked mint checkmark. Get locked out after 10 photos." />
+<meta property="og:url" content="https://mohamedtharik.in/webs/minstagram/" />
+<meta property="og:type" content="website" />
+
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='1' x2='1' y2='0'%3E%3Cstop offset='0%25' stop-color='%23047857'/%3E%3Cstop offset='50%25' stop-color='%2310b981'/%3E%3Cstop offset='100%25' stop-color='%236ee7b7'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Crect x='14' y='14' width='36' height='36' rx='10' fill='none' stroke='%2304100d' stroke-width='4.5'/%3E%3Ccircle cx='32' cy='32' r='8.5' fill='none' stroke='%2304100d' stroke-width='4.5'/%3E%3Ccircle cx='42.5' cy='21.5' r='3' fill='%2304100d'/%3E%3C/svg%3E" />
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Grand+Hotel&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+
+<canvas id="confetti-canvas" aria-hidden="true"></canvas>
+
+<div class="app-shell">
+  <!-- Tiny portfolio ribbon -->
+  <div class="portfolio-ribbon">
+    <a href="/webs/">← Web Rebuilds</a>
+    <span>mohamedtharik.in · Spoof #01</span>
+  </div>
+
+  <!-- Top Sticky Header (Instagram mobile web style) -->
+  <header class="top-bar">
+    <button type="button" class="brand-btn" popovertarget="brand-popover" aria-label="Minstagram menu">
+      <svg class="brand-icon" viewBox="0 0 64 64" aria-hidden="true">
+        <defs>
+          <linearGradient id="mintLogoGrad" x1="0" y1="1" x2="1" y2="0">
+            <stop offset="0%" stop-color="#059669"/>
+            <stop offset="55%" stop-color="#10b981"/>
+            <stop offset="100%" stop-color="#a7f3d0"/>
+          </linearGradient>
+        </defs>
+        <rect width="64" height="64" rx="16" fill="url(#mintLogoGrad)"/>
+        <rect x="14" y="14" width="36" height="36" rx="10" fill="none" stroke="#03110d" stroke-width="4.5"/>
+        <circle cx="32" cy="32" r="8.5" fill="none" stroke="#03110d" stroke-width="4.5"/>
+        <circle cx="42.5" cy="21.5" r="3.2" fill="#03110d"/>
+      </svg>
+      <span class="wordmark">Minstagram</span>
+      <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="6 9 12 15 18 9"></polyline>
+      </svg>
+    </button>
+
+    <div id="brand-popover" class="brand-popover" popover="auto">
+      <div class="popover-meta">
+        <strong>Minstagram</strong>
+        <span>Photos only. Zero video budget.</span>
+      </div>
+      <button type="button" class="popover-item" data-open-verify>
+        <span>Mint Verification (100×)</span>
+        <span class="popover-tag" id="popover-verify-tag">0/100</span>
+      </button>
+      <button type="button" class="popover-item" data-open-auth>
+        <span id="popover-auth-label">Sign in with Google</span>
+      </button>
+      <button type="button" class="popover-item is-danger" id="reset-demo-btn">
+        <span>Reset spoof progress</span>
+      </button>
+      <a class="popover-item" href="/webs/">
+        <span>← Back to Web Rebuilds</span>
+      </a>
+    </div>
+
+    <div class="top-actions">
+      <button type="button" class="icon-btn" id="open-create-btn" aria-label="Create post" title="New photo post">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <line x1="12" y1="5" x2="12" y2="19"></line>
+          <line x1="5" y1="12" x2="19" y2="12"></line>
+        </svg>
+      </button>
+      <button type="button" class="icon-btn has-dot" id="open-notifs-btn" aria-label="Notifications" title="Notifications">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round">
+          <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
+        </svg>
+      </button>
+      <button type="button" class="avatar-chip-btn" id="top-auth-btn" aria-label="Account">
+        <span id="top-auth-label">Sign in</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Scroll-locked feed wrapper -->
+  <main id="app-main">
+    <!-- TAB VIEW 1: HOME FEED -->
+    <section id="view-feed" class="tab-view is-active" aria-label="Home feed">
+      <!-- Stories Row -->
+      <div class="stories-strip" id="stories-strip" aria-label="Stories"></div>
+
+      <!-- Subtle live spoof HUD -->
+      <div class="spoof-hud">
+        <span class="hud-pill" id="hud-posts">Posts: <strong>0/3</strong></span>
+        <span class="hud-pill" id="hud-verify">Verified: <strong>0/100</strong></span>
+        <span class="hud-pill hud-pill-scroll" id="hud-scroll">Scroll: <strong>0/10</strong></span>
+      </div>
+
+      <!-- Feed area (gets blurred on post #11) -->
+      <div id="feed-blur-zone" class="feed-blur-zone">
+        <!-- User uploaded posts go here -->
+        <div id="user-posts-list" class="posts-list"></div>
+
+        <!-- 10 static compressed photo posts -->
+        <div id="static-posts-list" class="posts-list"></div>
+
+        <!-- Post #11 Scroll Lock Sentinel -->
+        <article id="scroll-lock-sentinel" class="post-card sentinel-card" aria-label="Post 11 scroll limit">
+          <div class="sentinel-inner">
+            <span class="sentinel-badge">POST #11 · LIMIT REACHED</span>
+            <h2>You scrolled past 10 photos.</h2>
+            <p>The server hamsters are unplugging the router now.</p>
+            <button type="button" class="btn-mint" id="trigger-lock-btn">See why you're locked out</button>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- TAB VIEW 2: EXPLORE (SEARCH) -->
+    <section id="view-explore" class="tab-view" hidden aria-label="Explore photos">
+      <div class="subview-pad">
+        <label class="search-wrap">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <input type="search" id="explore-search" placeholder="Search captions (zero AI, just Ctrl+F)" />
+        </label>
+        <p class="subview-note">Static photos only. Video results were permanently deleted to afford domain renewal.</p>
+      </div>
+      <div id="explore-grid" class="photo-grid"></div>
+    </section>
+
+    <!-- TAB VIEW 3: REELS (BANNED) -->
+    <section id="view-reels" class="tab-view" hidden aria-label="Videos banned">
+      <div class="empty-ban-view">
+        <div class="ban-icon-wrap" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="4" width="20" height="16" rx="3"></rect>
+            <polygon points="10 9 15 12 10 15 10 9"></polygon>
+            <line x1="2" y1="2" x2="22" y2="22" stroke="#34d399" stroke-width="2.4"></line>
+          </svg>
+        </div>
+        <h2>Reels are illegal here.</h2>
+        <p>We banned videos to save server costs. You're welcome.</p>
+        <p class="muted-small">Try scrolling 10 normal photos like it's 2013.</p>
+        <button type="button" class="btn-mint" data-switch-tab="feed">Back to Photos</button>
+      </div>
+    </section>
+
+    <!-- TAB VIEW 4: MESSAGES (SPOOF) -->
+    <section id="view-messages" class="tab-view" hidden aria-label="Direct messages">
+      <div class="subview-pad">
+        <h2 class="subview-title">Messages</h2>
+        <div class="dm-list">
+          <div class="dm-item">
+            <div class="dm-avatar mint-bg">M</div>
+            <div class="dm-body">
+              <div class="dm-top"><strong>Minstagram Team</strong><span>now</span></div>
+              <p>Have you screamed "I'm a celebrity" 100 times today yet?</p>
+            </div>
+          </div>
+          <div class="dm-item">
+            <div class="dm-avatar">S</div>
+            <div class="dm-body">
+              <div class="dm-top"><strong>server_bill</strong><span>2m</span></div>
+              <p>Thank you for not uploading a single MP4. We survived.</p>
+            </div>
+          </div>
+          <div class="dm-item">
+            <div class="dm-avatar">M</div>
+            <div class="dm-body">
+              <div class="dm-top"><strong>your_mom</strong><span>1h</span></div>
+              <p>Stop scrolling after 10 photos and drink water.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB VIEW 5: PROFILE -->
+    <section id="view-profile" class="tab-view" hidden aria-label="Your profile">
+      <div class="profile-header">
+        <div class="profile-top-row">
+          <div class="profile-avatar-wrap">
+            <div class="profile-avatar" id="profile-avatar">?</div>
+          </div>
+          <div class="profile-stats">
+            <div class="stat">
+              <strong id="stat-posts">0</strong>
+              <span>posts</span>
+            </div>
+            <div class="stat">
+              <strong id="stat-followers">1</strong>
+              <span>follower</span>
+            </div>
+            <div class="stat">
+              <strong>10</strong>
+              <span>daily limit</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="profile-identity">
+          <div class="name-row">
+            <h2 id="profile-name">Guest User</h2>
+            <span id="profile-verified-slot"></span>
+          </div>
+          <p class="profile-handle" id="profile-handle">@definitely_not_famous</p>
+          <p class="profile-bio" id="profile-bio">Just here to post 3 photos and beg the mic for a crooked mint checkmark.</p>
+          <div id="profile-badges-row" class="badges-row"></div>
+        </div>
+
+        <!-- Account bar -->
+        <div class="profile-actions">
+          <button type="button" class="btn-mint" id="profile-create-btn">+ Upload Photo</button>
+          <button type="button" class="btn-outline" id="profile-verify-btn">Mint Verify (<span id="profile-verify-count">0</span>/100)</button>
+        </div>
+
+        <div class="profile-auth-row">
+          <button type="button" class="btn-subtle" id="profile-auth-btn">Sign in with Google</button>
+          <span class="auth-status-text" id="profile-auth-status">Guest spoof mode</span>
+        </div>
+
+        <!-- 3-post Minstagrammer progress card -->
+        <div class="progress-card" id="minstagrammer-card">
+          <div class="progress-head">
+            <span id="minstagrammer-title">Certified Minstagrammer Progress</span>
+            <strong id="minstagrammer-counter">0 / 3</strong>
+          </div>
+          <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0" id="minstagrammer-bar-wrap">
+            <div class="progress-fill" id="minstagrammer-bar"></div>
+          </div>
+          <p id="minstagrammer-note">Post 3 photos to unlock an absurdly unnecessary confetti parade.</p>
+        </div>
+      </div>
+
+      <div class="profile-grid-header">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="3" y="3" width="7" height="7"></rect>
+          <rect x="14" y="3" width="7" height="7"></rect>
+          <rect x="14" y="14" width="7" height="7"></rect>
+          <rect x="3" y="14" width="7" height="7"></rect>
+        </svg>
+        <span>YOUR PHOTOS</span>
+      </div>
+      <div id="profile-posts-grid" class="photo-grid"></div>
+      <div id="profile-empty" class="profile-empty">
+        <p>Zero photos posted yet.</p>
+        <button type="button" class="btn-mint" id="empty-upload-btn">Post photo #1</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- Spoof "Use the app" banner matching screenshot -->
+  <div id="app-banner" class="app-banner">
+    <span>We definitely don't have an app. Stay here.</span>
+    <button type="button" class="banner-close" id="dismiss-banner-btn" aria-label="Dismiss banner">×</button>
+  </div>
+
+  <!-- Fixed Bottom Navigation Bar (5 icons) -->
+  <nav class="bottom-nav" aria-label="Minstagram navigation">
+    <button type="button" class="nav-tab is-active" data-tab="feed" aria-label="Home" aria-current="page">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+        <path d="M12 3.2L3 10.6V21h6.5v-6h5v6H21V10.6L12 3.2z"></path>
+      </svg>
+    </button>
+    <button type="button" class="nav-tab" data-tab="explore" aria-label="Explore">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <circle cx="11" cy="11" r="7.5"></circle>
+        <line x1="20.5" y1="20.5" x2="16.4" y2="16.4"></line>
+      </svg>
+    </button>
+    <button type="button" class="nav-tab" data-tab="reels" aria-label="Videos banned">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round">
+        <rect x="3" y="3" width="18" height="18" rx="4"></rect>
+        <polygon points="10 8.5 16 12 10 15.5 10 8.5"></polygon>
+        <line x1="3" y1="3" x2="21" y2="21" stroke="#34d399" stroke-width="2.1"></line>
+      </svg>
+    </button>
+    <button type="button" class="nav-tab" data-tab="messages" aria-label="Messages">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round">
+        <line x1="22" y1="2" x2="11" y2="13"></line>
+        <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+      </svg>
+    </button>
+    <button type="button" class="nav-tab" data-tab="profile" aria-label="Profile">
+      <span class="nav-avatar" id="nav-avatar">?</span>
+    </button>
+  </nav>
+</div>
+
+<!-- =========================================================
+     DIALOG 1: Sign In with Google (Firebase Auth)
+     ========================================================= -->
+<dialog id="auth-dialog" class="modal-sheet" closedby="any" aria-labelledby="auth-dialog-title">
+  <div class="modal-card">
+    <button type="button" class="modal-x" data-close-dialog="auth-dialog" aria-label="Close">×</button>
+    <div class="modal-logo-center">
+      <svg class="brand-icon-lg" viewBox="0 0 64 64" aria-hidden="true">
+        <rect width="64" height="64" rx="16" fill="url(#mintLogoGrad)"/>
+        <rect x="14" y="14" width="36" height="36" rx="10" fill="none" stroke="#03110d" stroke-width="4.5"/>
+        <circle cx="32" cy="32" r="8.5" fill="none" stroke="#03110d" stroke-width="4.5"/>
+        <circle cx="42.5" cy="21.5" r="3.2" fill="#03110d"/>
+      </svg>
+      <span class="wordmark-lg">Minstagram</span>
+    </div>
+    <h1 id="auth-dialog-title" class="modal-title">Sign in (if you must)</h1>
+    <p class="modal-sub">Use your real Google account via Firebase — or sneak in as a Guest to try all 3 spoof features right now.</p>
+
+    <button type="button" class="btn-google" id="google-signin-btn" autofocus>
+      <svg viewBox="0 0 24 24" aria-hidden="true" width="18" height="18">
+        <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/>
+        <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"/>
+        <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"/>
+        <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"/>
+      </svg>
+      <span>Continue with Google</span>
+    </button>
+
+    <button type="button" class="btn-outline full-btn" id="guest-continue-btn">Continue as Guest (Spoof Mode)</button>
+    <p id="auth-feedback" class="modal-feedback" role="status" hidden></p>
+  </div>
+</dialog>
+
+<!-- =========================================================
+     DIALOG 2: Create Photo Post (Feature #1)
+     ========================================================= -->
+<dialog id="create-dialog" class="modal-sheet" closedby="any" aria-labelledby="create-dialog-title">
+  <form class="modal-card" id="create-post-form" novalidate>
+    <button type="button" class="modal-x" data-close-dialog="create-dialog" aria-label="Close">×</button>
+    <h1 id="create-dialog-title" class="modal-title">New Photo Post</h1>
+    <p class="modal-sub" id="create-progress-copy">Photos only. Videos are banned. Post 3 to unlock an absurdly shiny badge.</p>
+
+    <label class="upload-drop" id="upload-drop">
+      <input type="file" id="post-file-input" accept="image/*" />
+      <img id="post-preview-img" alt="Selected photo preview" hidden />
+      <div id="upload-placeholder" class="upload-placeholder">
+        <span class="upload-plus">+</span>
+        <strong>Choose a photo</strong>
+        <span class="muted-small">Compressed locally · saved in localStorage</span>
+      </div>
+    </label>
+
+    <label class="caption-field">
+      <span class="sr-only">Caption</span>
+      <textarea id="post-caption-input" rows="2" maxlength="220" placeholder="Write a dramatic caption about iced coffee..."></textarea>
+    </label>
+
+    <p id="create-error" class="modal-feedback" role="alert" hidden></p>
+
+    <button type="submit" class="btn-mint full-btn" id="publish-post-btn">Share Photo</button>
+  </form>
+</dialog>
+
+<!-- =========================================================
+     DIALOG 3: Over-the-top 3-Post Certified Minstagrammer Celebration
+     ========================================================= -->
+<dialog id="celebration-dialog" class="modal-sheet celebration-dialog" closedby="any" aria-labelledby="celebration-title">
+  <div class="modal-card celebration-card">
+    <span class="celebration-eyebrow">★ HISTORIC ACHIEVEMENT ★</span>
+    <h1 id="celebration-title" class="celebration-heading">CERTIFIED<br>MINSTAGRAMMER</h1>
+    <div class="shiny-badge-hero" aria-hidden="true">
+      <span class="badge-star">✦</span>
+      <span>CERTIFIED<br>MINSTAGRAMMER</span>
+      <span class="badge-sub">3 WHOLE PHOTOS</span>
+    </div>
+    <p class="celebration-copy">Stop everything. Alert the press. Frame this and put it on your LinkedIn — you literally uploaded <strong>3 compressed JPEGs</strong> to localStorage.</p>
+    <div class="modal-btn-row">
+      <button type="button" class="btn-mint full-btn" id="celebration-profile-btn" autofocus>Admire My Badge</button>
+      <button type="button" class="btn-outline full-btn" data-close-dialog="celebration-dialog">Back to Feed</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- =========================================================
+     DIALOG 4: "I'm a Celebrity" 100x Verification Gate (Feature #2)
+     ========================================================= -->
+<dialog id="verify-dialog" class="modal-sheet" closedby="any" aria-labelledby="verify-title">
+  <div class="modal-card verify-card">
+    <button type="button" class="modal-x" data-close-dialog="verify-dialog" aria-label="Close">×</button>
+    <span class="verify-eyebrow">VERIFICATION APPLICATION</span>
+    <h1 id="verify-title" class="modal-title">The 100× Celebrity Gate</h1>
+    <p class="modal-sub">Say <strong>"I'm a celebrity"</strong> into your mic <strong>100 times</strong> to unlock a slightly crooked, shiny Mint-Green Verified Badge.</p>
+
+    <div class="verify-meter">
+      <svg class="ring-svg" viewBox="0 0 120 120" aria-hidden="true">
+        <circle class="ring-track" cx="60" cy="60" r="52"></circle>
+        <circle class="ring-progress" id="verify-ring" cx="60" cy="60" r="52" stroke-dasharray="326.72" stroke-dashoffset="326.72"></circle>
+      </svg>
+      <div class="meter-center">
+        <strong id="verify-big-count">0</strong>
+        <span>/ 100</span>
+      </div>
+    </div>
+
+    <p class="verify-roast" id="verify-roast" aria-live="polite">Tap start and say "I'm a celebrity" out loud. Yes, right now.</p>
+    <div class="transcript-box" id="verify-transcript">Waiting for microphone...</div>
+
+    <button type="button" class="btn-mint full-btn" id="toggle-mic-btn" autofocus>
+      <span class="mic-dot" aria-hidden="true"></span>
+      <span id="toggle-mic-label">Start Microphone</span>
+    </button>
+
+    <p id="verify-browser-note" class="verify-browser-note" hidden></p>
+
+    <details class="cheat-disclosure">
+      <summary>Mic blocked or browser unsupported?</summary>
+      <div class="cheat-body">
+        <p>We strictly recommend suffering through it out loud in Chrome/Edge. But if your browser won't cooperate:</p>
+        <div class="cheat-row">
+          <button type="button" class="btn-outline" id="cheat-plus-1">I said it (+1)</button>
+          <button type="button" class="btn-subtle" id="cheat-plus-10">Shameless (+10)</button>
+        </div>
+      </div>
+    </details>
+  </div>
+</dialog>
+
+<!-- =========================================================
+     DIALOG 5: The 10-Post Scroll Lock (Feature #3)
+     ========================================================= -->
+<dialog id="lock-dialog" class="modal-sheet lock-dialog" aria-labelledby="lock-title">
+  <div class="modal-card lock-card">
+    <div class="lock-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="11" width="18" height="11" rx="2"></rect>
+        <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+      </svg>
+    </div>
+    <span class="lock-eyebrow">10-PHOTO SCROLL LOCK</span>
+    <h1 id="lock-title" class="lock-roast" aria-live="polite">Go touch grass bro.</h1>
+    <p class="modal-sub">Post #11 is classified. You've already consumed your daily quota of 10 static photos.</p>
+    <div class="modal-btn-row">
+      <button type="button" class="btn-mint full-btn" id="lock-top-btn" autofocus>Fine, take me to the top</button>
+      <button type="button" class="btn-outline full-btn" id="lock-next-roast-btn">Roast me again</button>
+      <button type="button" class="btn-subtle full-btn" id="lock-unlock-btn">I promise to call my mom (dismiss)</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- =========================================================
+     DIALOG 6: Spoof Story / Notifications
+     ========================================================= -->
+<dialog id="info-dialog" class="modal-sheet" closedby="any" aria-labelledby="info-dialog-title">
+  <div class="modal-card">
+    <button type="button" class="modal-x" data-close-dialog="info-dialog" aria-label="Close">×</button>
+    <h1 id="info-dialog-title" class="modal-title">Story</h1>
+    <div id="info-dialog-body" class="info-dialog-body"></div>
+    <button type="button" class="btn-outline full-btn" data-close-dialog="info-dialog">Close</button>
+  </div>
+</dialog>
+
+<!-- Toast container -->
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>

@@ -16,6 +16,14 @@
     <priority>0.95</priority>
   </url>
 
+  <!--  Minstagram Web Rebuild  -->
+  <url>
+    <loc>https://mohamedtharik.in/webs/minstagram/</loc>
+    <lastmod>2026-12-26</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.9</priority>
+  </url>
+
   <!--  Apps & Products Directory  -->
   <url>
     <loc>https://mohamedtharik.in/apps/</loc>

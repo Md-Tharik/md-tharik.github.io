@@ -77,13 +77,13 @@
       "name": "Minstagram",
       "inspiredBy": "Instagram",
       "category": "Social UI",
-      "status": "coming-soon",
-      "statusLabel": "Coming Soon",
+      "status": "live",
+      "statusLabel": "Live",
       "hosting": "hosted",
       "route": "/webs/minstagram/",
-      "url": "",
-      "urlLabel": "",
-      "description": "A minimal web rebuild recreating Instagram's core feed, stories bar, and photo-first interaction rhythm — stripped down to clean HTML, CSS, and JavaScript.",
+      "url": "/webs/minstagram/",
+      "urlLabel": "Launch Minstagram",
+      "description": "A parody Instagram web rebuild with Google Sign-In, the 3-post Certified Minstagrammer confetti parade, the 100× 'I'm a celebrity' voice verification gate, and a 10-photo scroll lock.",
       "featured": true
     }
   ]
