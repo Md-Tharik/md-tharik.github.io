@@ -30,7 +30,8 @@ rules_version = '2';
 //
 // Collection: profiles
 // Document ID: {uid} (must match Firebase Auth UID)
-// Access: Public read (explicitly requested; strictly non-PII public info — NO email!).
+// Access: Public read (explicitly requested for account discovery with limit(50);
+//         strictly non-PII public info — NO email!).
 //         Create / Update / Delete: Profile owner only (request.auth.uid == uid).
 // Fields:
 //   - displayName: string (required, 1..80 chars, non-blank after trim)
@@ -41,6 +42,41 @@ rules_version = '2';
 //   - celebrityCount: int (required, 0..100)
 //   - mintVerified: bool (required; spoof-app client-attested flag)
 //   - updatedAt: timestamp (required, must equal request.time on create and update)
+//
+// Collection: conversations
+// Document ID: {convId} (deterministic sorted pair: participants[0] + '__' + participants[1])
+// Access: Strictly participant-only (never readable by non-participants or signed-out users).
+//         Get: Signed-in participant; allows existence check (resource == null) ONLY
+//              when request.auth.uid is one of the two valid sorted UIDs in convId.
+//         List: Signed-in participant (supports where('participants', 'array-contains', uid)).
+//         Create: Signed-in participant creating a valid deterministic 2-person conversation.
+//         Update: Existing participant updating only lastMessage, lastSenderUid, updatedAt,
+//                 and optionally their OWN participantMeta entry (participants immutable).
+//         Delete: Denied (if false).
+// Fields:
+//   - participants: list<string> (required, immutable, size == 2, each 1..128 non-blank chars
+//                   with no '__' or '/', strictly sorted participants[0] < participants[1],
+//                   and convId == participants[0] + '__' + participants[1])
+//   - participantMeta: map (required, size == 2, exact keys == participants; zero email/PII)
+//       Each value participantMeta[uid] is a map with exact fields:
+//         - displayName: string (required, 1..80 chars, non-blank after trim)
+//         - handle: string (required, 2..50 chars, optional '@' + [a-zA-Z0-9._-])
+//         - photoURL: string (required, 0..500 chars, empty or valid https:// URL)
+//       On update, only request.auth.uid's own participantMeta entry may change.
+//   - lastMessage: string (required, 0..500 chars)
+//   - lastSenderUid: string (required, 1..128 chars, must equal request.auth.uid on create & update)
+//   - updatedAt: timestamp (required, must equal request.time on create & update)
+//
+// Subcollection: conversations/{convId}/messages
+// Document ID: {msgId} (auto-generated)
+// Access: Strictly parent-conversation participant-only (requires parent doc to exist).
+//         Read: Signed-in user in parent conversations/{convId}.data.participants.
+//         Create: Parent participant with senderUid == request.auth.uid.
+//         Update / Delete: Denied (immutable message history).
+// Fields:
+//   - senderUid: string (required, 1..128 chars, must equal request.auth.uid on create)
+//   - text: string (required, 1..500 chars, non-blank after trim)
+//   - createdAt: timestamp (required, must equal request.time on create)
 //
 // Note: Because Minstagram is a client-only spoof app without Cloud Functions or
 // custom claims, parody badge fields (isCertifiedPost, verified,
@@ -135,6 +171,78 @@ service cloud.firestore {
         );
     }
 
+    // Check if the signed-in user is listed in a conversation document's participants
+    function isConversationMember(data) {
+      return isAuthenticated() && (request.auth.uid in data.participants);
+    }
+
+    // Check if the signed-in user is a member of an existing parent conversation doc
+    function isParentConvMember(convId) {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/conversations/$(convId)) &&
+        request.auth.uid in get(/databases/$(database)/documents/conversations/$(convId)).data.participants;
+    }
+
+    // Validate a single conversation participant UID (forbids delimiter '__' and '/')
+    function isValidParticipantUid(uid) {
+      return uid is string &&
+        uid.size() >= 1 &&
+        uid.size() <= 128 &&
+        uid.trim().size() >= 1 &&
+        !uid.matches('.*__.*') &&
+        !uid.matches('.*/.*');
+    }
+
+    // Check if uid is one of the two valid sorted UIDs encoded in a deterministic convId
+    // (used solely for safe resource == null existence checks on get)
+    function isUidInConvId(convId, uid) {
+      let parts = convId.split('__');
+      return parts.size() == 2 &&
+        isValidParticipantUid(parts[0]) &&
+        isValidParticipantUid(parts[1]) &&
+        parts[0] < parts[1] &&
+        uid in parts;
+    }
+
+    // Validate sorted 2-UID participant list matches deterministic convId
+    function isValidParticipants(convId, participants) {
+      return participants is list &&
+        participants.size() == 2 &&
+        isValidParticipantUid(participants[0]) &&
+        isValidParticipantUid(participants[1]) &&
+        participants[0] < participants[1] &&
+        convId == participants[0] + '__' + participants[1];
+    }
+
+    // Validate a single participant's non-PII display metadata (no email allowed)
+    function isValidParticipantMetaEntry(entry) {
+      let allowedKeys = ['displayName', 'handle', 'photoURL'];
+      return entry is map &&
+        hasExactFields(entry, allowedKeys) &&
+        entry.displayName is string &&
+        entry.displayName.size() >= 1 &&
+        entry.displayName.size() <= 80 &&
+        entry.displayName.trim().size() >= 1 &&
+        isValidHandle(entry.handle) &&
+        isValidOptionalHttpsUrl(entry.photoURL, 500);
+    }
+
+    // Validate participantMeta map has exact keys matching participants and clean entries
+    function isValidParticipantMeta(meta, participants) {
+      return meta is map &&
+        meta.size() == 2 &&
+        meta.keys().hasAll(participants) &&
+        meta.keys().hasOnly(participants) &&
+        isValidParticipantMetaEntry(meta[participants[0]]) &&
+        isValidParticipantMetaEntry(meta[participants[1]]);
+    }
+
+    // Ensure a participant update never alters the other participant's metadata entry
+    function onlyOwnParticipantMetaChanged(beforeMeta, afterMeta, participants, uid) {
+      return (participants[0] == uid && afterMeta[participants[1]] == beforeMeta[participants[1]]) ||
+             (participants[1] == uid && afterMeta[participants[0]] == beforeMeta[participants[0]]);
+    }
+
     // ===============================================================
     // Domain Validators (called in BOTH create and update)
     // ===============================================================
@@ -195,6 +303,44 @@ service cloud.firestore {
         data.updatedAt is timestamp && data.updatedAt == request.time;
     }
 
+    function isValidConversation(convId, data) {
+      let allowedFields = [
+        'participants',
+        'participantMeta',
+        'lastMessage',
+        'lastSenderUid',
+        'updatedAt'
+      ];
+      return hasExactFields(data, allowedFields) &&
+        isValidParticipants(convId, data.participants) &&
+        isValidParticipantMeta(data.participantMeta, data.participants) &&
+        data.lastMessage is string &&
+        data.lastMessage.size() >= 0 &&
+        data.lastMessage.size() <= 500 &&
+        data.lastSenderUid is string &&
+        data.lastSenderUid.size() >= 1 &&
+        data.lastSenderUid.size() <= 128 &&
+        data.lastSenderUid in data.participants &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidMessage(data) {
+      let allowedFields = [
+        'senderUid',
+        'text',
+        'createdAt'
+      ];
+      return hasExactFields(data, allowedFields) &&
+        data.senderUid is string &&
+        data.senderUid.size() >= 1 &&
+        data.senderUid.size() <= 128 &&
+        data.text is string &&
+        data.text.size() >= 1 &&
+        data.text.size() <= 500 &&
+        data.text.trim().size() >= 1 &&
+        data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -236,6 +382,54 @@ service cloud.firestore {
         isValidProfile(request.resource.data);
 
       allow delete: if isOwner(uid);
+    }
+
+    // Participant-only 1-on-1 Direct Message conversations (deterministic sorted convId)
+    match /conversations/{convId} {
+      // Allow participants to read their conversation, and to safely check existence
+      // (resource == null) before creating a brand-new conversation with a valid convId
+      allow get: if isAuthenticated() && (
+        (resource == null && isUidInConvId(convId, request.auth.uid)) ||
+        (resource != null && isConversationMember(resource.data))
+      );
+
+      // Compatible with client query: where('participants', 'array-contains', request.auth.uid)
+      allow list: if isConversationMember(resource.data);
+
+      allow create: if isAuthenticated() &&
+        isValidConversation(convId, request.resource.data) &&
+        request.auth.uid in request.resource.data.participants &&
+        request.resource.data.lastSenderUid == request.auth.uid;
+
+      allow update: if isConversationMember(resource.data) &&
+        isValidConversation(convId, request.resource.data) &&
+        request.resource.data.participants == resource.data.participants &&
+        request.resource.data.lastSenderUid == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'lastMessage',
+          'lastSenderUid',
+          'updatedAt',
+          'participantMeta'
+        ]) &&
+        onlyOwnParticipantMetaChanged(
+          resource.data.participantMeta,
+          request.resource.data.participantMeta,
+          resource.data.participants,
+          request.auth.uid
+        );
+
+      allow delete: if false;
+
+      // Immutable participant-only messages subcollection (requires existing parent doc)
+      match /messages/{msgId} {
+        allow read: if isParentConvMember(convId);
+
+        allow create: if isParentConvMember(convId) &&
+          isValidMessage(request.resource.data) &&
+          request.resource.data.senderUid == request.auth.uid;
+
+        allow update, delete: if false;
+      }
     }
 
     // Default deny for all other collections and subcollections
