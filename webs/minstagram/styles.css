@@ -657,25 +657,23 @@ img {
   .cert-badge, .ig-verified { animation: none; }
 }
 
-/* ---------- Post #11 Sentinel ---------- */
-.sentinel-card {
-  padding: 40px 20px 60px;
+/* ---------- Feed End Note + Invisible Scroll Sentinel ---------- */
+.feed-end-note {
+  padding: 36px 20px 44px;
   text-align: center;
-  background: radial-gradient(circle at 50% 0%, rgba(214, 41, 118, 0.14), transparent 65%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 13.5px;
 }
 
-.sentinel-inner { display: flex; flex-direction: column; align-items: center; gap: 12px; }
-.sentinel-badge {
-  font-size: 10.5px;
-  letter-spacing: 0.14em;
-  font-weight: 700;
-  color: #f472b6;
-  padding: 4px 10px;
-  border: 1px dashed rgba(214, 41, 118, 0.55);
-  border-radius: 999px;
+.scroll-break-sentinel {
+  block-size: 1px;
+  inline-size: 100%;
+  pointer-events: none;
 }
-.sentinel-inner h2 { font-size: 20px; font-weight: 700; }
-.sentinel-inner p { font-size: 13px; color: var(--muted); max-inline-size: 34ch; }
 
 /* ---------- Secondary Tab Views ---------- */
 .tab-view[hidden] { display: none; }

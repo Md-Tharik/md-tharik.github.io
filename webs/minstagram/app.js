@@ -126,7 +126,12 @@ const STATIC_POSTS = [
   { id: 'sp-7', handle: 'no_videos', displayName: 'No Videos', bio: 'MP4 uploads permanently banned.', subtitle: 'Photos Only · 7h', avatar: 'N', image: './images/07-river.jpg', likes: 1490, caption: 'This peaceful river view is brought to you by banning MP4s and saving real money.' },
   { id: 'sp-8', handle: 'pretend_botanist', displayName: 'Pretend Botanist', bio: 'One flower photo = photographer.', subtitle: 'Soft Light Era · 9h', avatar: 'P', image: './images/08-bloom.jpg', likes: 3320, caption: 'One flower photo = legally allowed to put "photographer" in your bio.' },
   { id: 'sp-9', handle: 'minimalist_bro', displayName: 'Minimalist Bro', bio: 'Negative space connoisseur.', subtitle: 'Deep Thoughts · 12h', avatar: 'M', image: './images/09-lily.jpg', likes: 944, caption: 'Negative space because my brain ran out of captions at 2 AM.' },
-  { id: 'sp-10', handle: 'main_character', displayName: 'Main Character', bio: 'Photo #10 of 10.', subtitle: 'Photo #10 of 10 · 1d', avatar: 'B', image: './images/10-fog.jpg', likes: 618, caption: 'Final photo before the Scroll Lock kicks in. Put the phone down and breathe.' }
+  { id: 'sp-10', handle: 'main_character', displayName: 'Main Character', bio: 'Walking into the fog.', subtitle: 'Morning Fog · 1d', avatar: 'B', image: './images/10-fog.jpg', likes: 618, caption: 'Ten photos deep. The check-in popup is right below — skip it if you dare.' },
+  { id: 'sp-11', handle: 'still_scrolling', displayName: 'Still Scrolling', bio: 'Skipped the 10-photo check-in.', subtitle: 'Post #11 Club · 1d', avatar: 'W', image: './images/11-falls.jpg', likes: 1842, caption: 'Congrats on skipping the popup. Here is a waterfall for your bravery.' },
+  { id: 'sp-12', handle: 'yosemite_tab', displayName: 'Yosemite Tab', bio: 'Living vicariously through JPEGs.', subtitle: 'Valley View · 2d', avatar: 'Y', image: './images/12-valley.jpg', likes: 2491, caption: 'Definitely cheaper than flights. Still zero videos.' },
+  { id: 'sp-13', handle: 'coast_line', displayName: 'Coast Line', bio: 'Salty air, compressed pixels.', subtitle: 'Sea Stacks · 2d', avatar: 'K', image: './images/13-cliffs.jpg', likes: 974, caption: 'Okay maybe scrolling past 10 was worth it for this view.' },
+  { id: 'sp-14', handle: 'skyline_5am', displayName: 'Skyline 5AM', bio: 'Always awake for sunrise.', subtitle: 'Golden Hour · 3d', avatar: 'A', image: './images/14-dawn.jpg', likes: 3108, caption: 'If it looks like this outside your window right now, seriously go to bed.' },
+  { id: 'sp-15', handle: 'final_boss', displayName: 'Final Boss', bio: 'Watching you scroll past 15 photos.', subtitle: 'Quiet Judgment · 4d', avatar: 'F', image: './images/15-wild.jpg', likes: 7420, caption: 'You reached photo #15. She is not angry, just disappointed.' }
 ];
 
 const LOCK_ROASTS = [
@@ -757,8 +762,8 @@ function buildPostElement(post, options) {
     });
     right.appendChild(delBtn);
   }
-  if (options.feedPosition <= 10) {
-    right.appendChild(el('span', 'post-index-tag', `${options.feedPosition}/10`));
+  if (options.feedPosition) {
+    right.appendChild(el('span', 'post-index-tag', `#${options.feedPosition}`));
   }
   header.appendChild(right);
   article.appendChild(header);
@@ -867,7 +872,7 @@ function buildPostElement(post, options) {
   return article;
 }
 
-/* ---------- Scroll Observers (10-Photo Scroll Lock) ---------- */
+/* ---------- Scroll Observers (Skippable 10-Photo Check-In) ---------- */
 let postObserver = null;
 let lockObserver = null;
 
@@ -879,27 +884,27 @@ function setupObservers() {
   postObserver = new IntersectionObserver((entries) => {
     entries.forEach((entry) => {
       if (!entry.isIntersecting) return;
-      const idx = Math.min(10, Number(entry.target.dataset.postIndex || 0));
+      const idx = Number(entry.target.dataset.postIndex || 0);
       if (idx > highestPostSeen) {
         highestPostSeen = idx;
         updateHud();
       }
     });
-  }, { threshold: 0.4 });
+  }, { threshold: 0.35 });
 
   document.querySelectorAll('#feed-blur-zone [data-post-index]').forEach((node) => postObserver.observe(node));
 
-  const sentinel = document.getElementById('scroll-lock-sentinel');
+  const sentinel = document.getElementById('scroll-break-sentinel');
   if (sentinel) {
     lockObserver = new IntersectionObserver((entries) => {
       entries.forEach((entry) => {
         if (entry.isIntersecting && !scrollLockDismissed && activeTab === 'feed') {
-          highestPostSeen = 10;
+          highestPostSeen = Math.max(highestPostSeen, 10);
           updateHud();
           triggerScrollLock();
         }
       });
-    }, { threshold: 0.18 });
+    }, { threshold: 0.1 });
     lockObserver.observe(sentinel);
   }
 }
@@ -907,18 +912,30 @@ function setupObservers() {
 /* ---------- Render Feed, Explore, Profile & HUD ---------- */
 function renderPosts() {
   let feedIdx = 0;
+  let insertedSentinel = false;
+
+  const insertSentinelIfTenth = (parent) => {
+    if (feedIdx === 10 && !insertedSentinel) {
+      const sentinel = el('div', 'scroll-break-sentinel');
+      sentinel.id = 'scroll-break-sentinel';
+      sentinel.setAttribute('aria-hidden', 'true');
+      parent.appendChild(sentinel);
+      insertedSentinel = true;
+    }
+  };
 
   communityPostsList.textContent = '';
   communityPosts.forEach((post) => {
     feedIdx++;
     communityPostsList.appendChild(buildPostElement(post, { isCommunity: true, feedPosition: feedIdx }));
+    insertSentinelIfTenth(communityPostsList);
   });
 
   staticPostsList.textContent = '';
-  const remaining = Math.max(0, 10 - communityPosts.length);
-  STATIC_POSTS.slice(0, remaining).forEach((post) => {
+  STATIC_POSTS.forEach((post) => {
     feedIdx++;
     staticPostsList.appendChild(buildPostElement(post, { isCommunity: false, feedPosition: feedIdx }));
+    insertSentinelIfTenth(staticPostsList);
   });
 
   renderExplore();
@@ -1055,7 +1072,7 @@ function updateHud() {
   if (hudScroll) {
     hudScroll.textContent = '';
     hudScroll.appendChild(document.createTextNode('Scroll: '));
-    hudScroll.appendChild(el('strong', '', `${Math.min(highestPostSeen, 10)}/10`));
+    hudScroll.appendChild(el('strong', '', highestPostSeen > 10 ? String(highestPostSeen) : `${highestPostSeen}/10`));
     hudScroll.classList.toggle('is-done', highestPostSeen >= 10);
   }
   const popoverVerifyTag = document.getElementById('popover-verify-tag');
@@ -1754,7 +1771,7 @@ verifyDialog.addEventListener('close', () => stopMic());
 document.getElementById('cheat-plus-1').addEventListener('click', () => incrementCelebrity(1));
 document.getElementById('cheat-plus-10').addEventListener('click', () => incrementCelebrity(10));
 
-/* ---------- Feature #3: 10-Post Scroll Lock ---------- */
+/* ---------- Feature #3: Skippable 10-Photo Check-In Popup ---------- */
 function showNextRoast() {
   document.getElementById('lock-title').textContent = LOCK_ROASTS[roastIndex % LOCK_ROASTS.length];
   roastIndex++;
@@ -1766,20 +1783,23 @@ function triggerScrollLock() {
   openDialog(lockDialog);
 }
 
-document.getElementById('trigger-lock-btn').addEventListener('click', () => { scrollLockDismissed = false; triggerScrollLock(); });
-document.getElementById('lock-next-roast-btn').addEventListener('click', showNextRoast);
-document.getElementById('lock-top-btn').addEventListener('click', () => {
-  feedBlurZone.classList.remove('is-locked');
-  closeDialog(lockDialog);
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-});
-document.getElementById('lock-unlock-btn').addEventListener('click', () => {
+function dismissBreakPopup(showMsg) {
   scrollLockDismissed = true;
   feedBlurZone.classList.remove('is-locked');
   closeDialog(lockDialog);
-  showToast('Unlocked. Remember: your mom misses you.');
+  if (showMsg) showToast('Skipped. Enjoy the rest of the photos.');
+}
+
+document.getElementById('lock-next-roast-btn').addEventListener('click', showNextRoast);
+document.getElementById('lock-x-btn').addEventListener('click', () => dismissBreakPopup(true));
+document.getElementById('lock-unlock-btn').addEventListener('click', () => dismissBreakPopup(true));
+document.getElementById('lock-top-btn').addEventListener('click', () => {
+  feedBlurZone.classList.remove('is-locked');
+  scrollLockDismissed = true;
+  closeDialog(lockDialog);
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 });
-lockDialog.addEventListener('cancel', () => {
+lockDialog.addEventListener('close', () => {
   feedBlurZone.classList.remove('is-locked');
   scrollLockDismissed = true;
 });
