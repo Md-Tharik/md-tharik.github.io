@@ -8,17 +8,17 @@
     <priority>1.0</priority>
   </url>
 
-  <!--  Apps & Products Directory  -->
+  <!--  Web Rebuilds Series  -->
   <url>
-    <loc>https://mohamedtharik.in/apps/</loc>
+    <loc>https://mohamedtharik.in/webs/</loc>
     <lastmod>2026-12-26</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.95</priority>
   </url>
 
-  <!--  Web Rebuilds Series  -->
+  <!--  Apps & Products Directory  -->
   <url>
-    <loc>https://mohamedtharik.in/webs/</loc>
+    <loc>https://mohamedtharik.in/apps/</loc>
     <lastmod>2026-12-26</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.95</priority>

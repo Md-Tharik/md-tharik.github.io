@@ -468,8 +468,8 @@
       <ul id="site-menu" class="site-menu" popover="auto">
         <li><a href="#profile">Profile</a></li>
         <li><a href="#journey">Journey</a></li>
-        <li><a href="/apps/">Apps</a></li>
         <li><a href="/webs/">Webs</a></li>
+        <li><a href="/apps/">Apps</a></li>
         <li><a href="#connect">Connect</a></li>
       </ul>
     </nav>
@@ -589,28 +589,51 @@
   </div>
 </section>
 
-<!-- SELECTED WORK: APPS & WEB REBUILDS -->
+<!-- SELECTED WORK: WEB REBUILDS & APPS -->
 <section id="ventures">
   <div class="wrap">
     <div class="section-head reveal">
       <span class="section-index">03 — Work</span>
-      <h2 class="section-title">Apps &amp;<br><em>web rebuilds.</em></h2>
+      <h2 class="section-title">Web rebuilds &amp;<br><em>apps.</em></h2>
     </div>
 
     <div class="work-tabs reveal" data-tabs>
       <div class="work-tablist" focusgroup="tablist nomemory" aria-label="Selected work categories">
-        <button type="button" id="tab-apps" class="work-tab" aria-selected="true" focusgroupstart>
-          <span>Apps</span>
-          <span class="work-tab-count" data-tab-count="apps">05</span>
-        </button>
-        <button type="button" id="tab-webs" class="work-tab" aria-selected="false">
+        <button type="button" id="tab-webs" class="work-tab" aria-selected="true" focusgroupstart>
           <span>Web Rebuilds</span>
           <span class="work-tab-count" data-tab-count="webs">01</span>
+        </button>
+        <button type="button" id="tab-apps" class="work-tab" aria-selected="false">
+          <span>Apps</span>
+          <span class="work-tab-count" data-tab-count="apps">05</span>
         </button>
       </div>
 
       <div class="work-panels">
-        <div role="tabpanel" id="panel-apps" class="work-panel" aria-labelledby="tab-apps" tabindex="0">
+        <div role="tabpanel" id="panel-webs" class="work-panel" aria-labelledby="tab-webs" tabindex="0">
+          <div class="panel-inner">
+            <p class="panel-intro">A dedicated series recreating famous apps from scratch on the web — isolated from production apps so every experiment has room to breathe.</p>
+            <div class="ventures-list" data-home-list="webs">
+              <div class="venture">
+                <span class="venture-num">01</span>
+                <div>
+                  <div class="venture-meta">
+                    <span class="meta-tag">Social UI</span>
+                    <span class="status-pill is-soon">Coming Soon</span>
+                  </div>
+                  <h3 class="venture-name">Minstagram</h3>
+                  <p class="venture-desc">A minimal web rebuild recreating Instagram's core feed, stories bar, and photo-first interaction rhythm — stripped down to clean HTML, CSS, and JavaScript.</p>
+                </div>
+                <span class="venture-slot">/webs/minstagram/</span>
+              </div>
+            </div>
+            <div class="panel-footer">
+              <a href="/webs/" class="quiet-link">View all web rebuilds <span aria-hidden="true">→</span></a>
+            </div>
+          </div>
+        </div>
+
+        <div role="tabpanel" id="panel-apps" class="work-panel" aria-labelledby="tab-apps" hidden="until-found">
           <div class="panel-inner">
             <p class="panel-intro">Production software, mobile utilities, and client-side tools engineered under StoreSnap India and Nect Technologies.</p>
             <div class="ventures-list" data-home-list="apps">
@@ -681,29 +704,6 @@
             </div>
           </div>
         </div>
-
-        <div role="tabpanel" id="panel-webs" class="work-panel" aria-labelledby="tab-webs" hidden="until-found">
-          <div class="panel-inner">
-            <p class="panel-intro">A dedicated series recreating famous apps from scratch on the web — isolated from production apps so every experiment has room to breathe.</p>
-            <div class="ventures-list" data-home-list="webs">
-              <div class="venture">
-                <span class="venture-num">01</span>
-                <div>
-                  <div class="venture-meta">
-                    <span class="meta-tag">Social UI</span>
-                    <span class="status-pill is-soon">Coming Soon</span>
-                  </div>
-                  <h3 class="venture-name">Minstagram</h3>
-                  <p class="venture-desc">A minimal web rebuild recreating Instagram's core feed, stories bar, and photo-first interaction rhythm — stripped down to clean HTML, CSS, and JavaScript.</p>
-                </div>
-                <span class="venture-slot">/webs/minstagram/</span>
-              </div>
-            </div>
-            <div class="panel-footer">
-              <a href="/webs/" class="quiet-link">View all web rebuilds <span aria-hidden="true">→</span></a>
-            </div>
-          </div>
-        </div>
       </div>
     </div>
   </div>
@@ -766,8 +766,8 @@
         <div class="connect-group">
           <h3 class="connect-group-title">Dev &amp; Creative</h3>
           <div class="connect-links">
-            <a href="/apps/">Apps Directory <span class="arrow">→</span></a>
             <a href="/webs/">Web Rebuilds <span class="arrow">→</span></a>
+            <a href="/apps/">Apps Directory <span class="arrow">→</span></a>
             <a href="https://github.com/Md-Tharik" target="_blank" rel="noopener">GitHub <span class="arrow">→</span></a>
             <a href="https://www.behance.net/mohamedtharik10" target="_blank" rel="noopener">Behance <span class="arrow">→</span></a>
             <a href="https://medium.com/@mdtharik563" target="_blank" rel="noopener">Medium <span class="arrow">→</span></a>
