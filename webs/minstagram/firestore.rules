@@ -1,0 +1,246 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This prototype Security Rules file assumes the following data structures
+// for Minstagram (public Instagram-style photo sharing web app using
+// Firebase Auth Google Sign-In and Cloud Firestore).
+//
+// Collection: posts
+// Document ID: {postId} (auto-generated or client-assigned)
+// Access: Public read (explicitly requested for live community feed; zero PII).
+//         Create: Authenticated users only (owner UID must match auth UID).
+//         Update: Authenticated users only via two strict paths:
+//                   (a) Post owner updating ONLY 'caption'
+//                   (b) Any signed-in user toggling ONLY their own UID in 'likedBy'
+//         Delete: Post owner only.
+// Fields:
+//   - uid: string (required, immutable, 1..128 chars, must equal request.auth.uid on create)
+//   - authorName: string (required, immutable, 1..80 chars, non-blank after trim)
+//   - authorHandle: string (required, immutable, 2..50 chars, optional '@' + [a-zA-Z0-9._-])
+//   - authorAvatar: string (required, immutable, 0..500 chars, empty or valid https:// URL)
+//   - imageData: string (required, immutable, 100..400000 chars, base64 data URL for jpeg/jpg/png/webp)
+//   - caption: string (required, 0..220 chars, editable by post owner only)
+//   - createdAt: timestamp (required, immutable, must equal request.time on create)
+//   - isCertifiedPost: bool (required, immutable; spoof-app client-attested flag)
+//   - verified: bool (required, immutable; spoof-app client-attested flag)
+//   - likedBy: list<string> (required, max 10000 items, must be [] on create; ±1 own UID toggle on update)
+//
+// Collection: profiles
+// Document ID: {uid} (must match Firebase Auth UID)
+// Access: Public read (explicitly requested; strictly non-PII public info — NO email!).
+//         Create / Update / Delete: Profile owner only (request.auth.uid == uid).
+// Fields:
+//   - displayName: string (required, 1..80 chars, non-blank after trim)
+//   - handle: string (required, 2..50 chars, optional '@' + [a-zA-Z0-9._-])
+//   - photoURL: string (required, 0..500 chars, empty or valid https:// URL)
+//   - postCount: int (required, 0..10000)
+//   - certifiedMinstagrammer: bool (required; spoof-app client-attested flag)
+//   - celebrityCount: int (required, 0..100)
+//   - mintVerified: bool (required; spoof-app client-attested flag)
+//   - updatedAt: timestamp (required, must equal request.time on create and update)
+//
+// Note: Because Minstagram is a client-only spoof app without Cloud Functions or
+// custom claims, parody badge fields (isCertifiedPost, verified,
+// certifiedMinstagrammer, celebrityCount, mintVerified) are client-attested and
+// MUST NEVER be used for authorization or real-world identity/trust decisions.
+//
+// All other collections and subcollections are denied by default.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request is from an authenticated Firebase Auth user
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the path-scoped user document
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Check if the authenticated user owns the existing document via its uid field
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.uid;
+    }
+
+    // Verify uid field matches the authenticated user on create
+    function uidMatchesAuth(data) {
+      return isAuthenticated() && data.uid == request.auth.uid;
+    }
+
+    // Verify uid field has not been changed on update
+    function uidNotModified() {
+      return request.resource.data.uid == resource.data.uid;
+    }
+
+    // Enforce exact schema: all required fields present and no extraneous fields
+    function hasExactFields(data, fields) {
+      return data.keys().hasAll(fields) && data.keys().hasOnly(fields);
+    }
+
+    // Validate optional HTTPS URL (empty string allowed; rejects http://, javascript:, data:, whitespace)
+    function isValidOptionalHttpsUrl(url, maxLen) {
+      return url is string &&
+        (url == '' ||
+         (url.size() <= maxLen && url.matches('^https://[^\\s<>"]+$')));
+    }
+
+    // Validate public handle format (allows optional leading '@')
+    function isValidHandle(handle) {
+      return handle is string &&
+        handle.size() >= 2 &&
+        handle.size() <= 50 &&
+        handle.matches('^@?[a-zA-Z0-9._-]+$');
+    }
+
+    // Validate compressed image base64 data URL using O(1) prefix slicing
+    // instead of a full-string regex over up to 400 KB payloads
+    function isValidImageData(img) {
+      return img is string &&
+        img.size() >= 100 &&
+        img.size() <= 400000 &&
+        (img[0:23] == 'data:image/jpeg;base64,' ||
+         img[0:22] == 'data:image/jpg;base64,' ||
+         img[0:22] == 'data:image/png;base64,' ||
+         img[0:23] == 'data:image/webp;base64,');
+    }
+
+    // Validate that likedBy changed by adding or removing ONLY request.auth.uid (delta ±1)
+    function isValidLikeToggle(before, after, uid) {
+      return before is list &&
+        after is list &&
+        after.size() <= 10000 &&
+        (
+          // Add own like (must not already exist; set equality + removeAll size blocks dupes/swaps)
+          (after.size() == before.size() + 1 &&
+           !(uid in before) &&
+           uid in after &&
+           after.toSet() == before.toSet().union([uid].toSet()) &&
+           after.removeAll([uid]).size() == before.size()) ||
+          // Remove own like (must currently exist; set equality blocks swapping other UIDs)
+          (after.size() == before.size() - 1 &&
+           uid in before &&
+           !(uid in after) &&
+           after.toSet() == before.toSet().difference([uid].toSet()))
+        );
+    }
+
+    // ===============================================================
+    // Domain Validators (called in BOTH create and update)
+    // ===============================================================
+
+    function isValidPost(data) {
+      let allowedFields = [
+        'uid',
+        'authorName',
+        'authorHandle',
+        'authorAvatar',
+        'imageData',
+        'caption',
+        'createdAt',
+        'isCertifiedPost',
+        'verified',
+        'likedBy'
+      ];
+      return hasExactFields(data, allowedFields) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.authorName is string &&
+        data.authorName.size() >= 1 &&
+        data.authorName.size() <= 80 &&
+        data.authorName.trim().size() >= 1 &&
+        isValidHandle(data.authorHandle) &&
+        isValidOptionalHttpsUrl(data.authorAvatar, 500) &&
+        isValidImageData(data.imageData) &&
+        data.caption is string &&
+        data.caption.size() >= 0 &&
+        data.caption.size() <= 220 &&
+        data.createdAt is timestamp &&
+        data.isCertifiedPost is bool &&
+        data.verified is bool &&
+        data.likedBy is list && data.likedBy.size() <= 10000;
+    }
+
+    function isValidProfile(data) {
+      let allowedFields = [
+        'displayName',
+        'handle',
+        'photoURL',
+        'postCount',
+        'certifiedMinstagrammer',
+        'celebrityCount',
+        'mintVerified',
+        'updatedAt'
+      ];
+      return hasExactFields(data, allowedFields) &&
+        data.displayName is string &&
+        data.displayName.size() >= 1 &&
+        data.displayName.size() <= 80 &&
+        data.displayName.trim().size() >= 1 &&
+        isValidHandle(data.handle) &&
+        isValidOptionalHttpsUrl(data.photoURL, 500) &&
+        data.postCount is int && data.postCount >= 0 && data.postCount <= 10000 &&
+        data.certifiedMinstagrammer is bool &&
+        data.celebrityCount is int && data.celebrityCount >= 0 && data.celebrityCount <= 100 &&
+        data.mintVerified is bool &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Community photo posts (publicly readable non-PII feed)
+    match /posts/{postId} {
+      allow read: if true;
+
+      allow create: if isAuthenticated() &&
+        isValidPost(request.resource.data) &&
+        uidMatchesAuth(request.resource.data) &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.likedBy.size() == 0;
+
+      allow update: if isAuthenticated() &&
+        isValidPost(request.resource.data) &&
+        uidNotModified() &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        (
+          // Path (a): Post owner may edit only caption
+          (isDocOwner() &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['caption'])) ||
+          // Path (b): Any signed-in user may toggle only their own uid in likedBy
+          (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likedBy']) &&
+           isValidLikeToggle(resource.data.likedBy, request.resource.data.likedBy, request.auth.uid))
+        );
+
+      allow delete: if isDocOwner();
+    }
+
+    // Public non-PII user profiles (never store email or private data here)
+    match /profiles/{uid} {
+      allow read: if true;
+
+      allow create: if isOwner(uid) &&
+        isValidProfile(request.resource.data);
+
+      allow update: if isOwner(uid) &&
+        isValidProfile(request.resource.data);
+
+      allow delete: if isOwner(uid);
+    }
+
+    // Default deny for all other collections and subcollections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

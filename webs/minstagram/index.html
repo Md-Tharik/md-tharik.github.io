@@ -6,15 +6,15 @@
 <link rel="canonical" href="https://mohamedtharik.in/webs/minstagram/" />
 <meta name="robots" content="index, follow, max-image-preview:large" />
 
-<title>Minstagram — Photos Only. Zero Ego. Maximum Mint.</title>
-<meta name="description" content="A parody Instagram web rebuild featuring Google Sign-In, the 3-post Certified Minstagrammer celebration, the 100x 'I'm a celebrity' voice verification gate, and a 10-photo scroll lock.">
+<title>Minstagram</title>
+<meta name="description" content="Photos only. Sign in with Google, share photos to the live feed, unlock the Certified Minstagrammer badge, earn the crooked verified checkmark, and stop at 10 photos.">
 
-<meta property="og:title" content="Minstagram — Photos Only Spoof" />
-<meta property="og:description" content="Post 3 photos for an absurd confetti parade. Say 'I'm a celebrity' 100 times for a crooked mint checkmark. Get locked out after 10 photos." />
+<meta property="og:title" content="Minstagram" />
+<meta property="og:description" content="Photos only. Sign in with Google, share photos to the live feed, and stop scrolling after 10 photos." />
 <meta property="og:url" content="https://mohamedtharik.in/webs/minstagram/" />
 <meta property="og:type" content="website" />
 
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='1' x2='1' y2='0'%3E%3Cstop offset='0%25' stop-color='%23047857'/%3E%3Cstop offset='50%25' stop-color='%2310b981'/%3E%3Cstop offset='100%25' stop-color='%236ee7b7'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Crect x='14' y='14' width='36' height='36' rx='10' fill='none' stroke='%2304100d' stroke-width='4.5'/%3E%3Ccircle cx='32' cy='32' r='8.5' fill='none' stroke='%2304100d' stroke-width='4.5'/%3E%3Ccircle cx='42.5' cy='21.5' r='3' fill='%2304100d'/%3E%3C/svg%3E" />
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='1' x2='1' y2='0'%3E%3Cstop offset='0%25' stop-color='%23feda75'/%3E%3Cstop offset='25%25' stop-color='%23fa7e1e'/%3E%3Cstop offset='50%25' stop-color='%23d62976'/%3E%3Cstop offset='75%25' stop-color='%23962fbf'/%3E%3Cstop offset='100%25' stop-color='%234f5bd5'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Crect x='14' y='14' width='36' height='36' rx='10' fill='none' stroke='%23ffffff' stroke-width='4.5'/%3E%3Ccircle cx='32' cy='32' r='8.5' fill='none' stroke='%23ffffff' stroke-width='4.5'/%3E%3Ccircle cx='42.5' cy='21.5' r='3.2' fill='%23ffffff'/%3E%3C/svg%3E" />
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -26,27 +26,29 @@
 <canvas id="confetti-canvas" aria-hidden="true"></canvas>
 
 <div class="app-shell">
-  <!-- Tiny portfolio ribbon -->
+  <!-- Minimal portfolio navigation ribbon -->
   <div class="portfolio-ribbon">
     <a href="/webs/">← Web Rebuilds</a>
-    <span>mohamedtharik.in · Spoof #01</span>
+    <span>mohamedtharik.in</span>
   </div>
 
-  <!-- Top Sticky Header (Instagram mobile web style) -->
+  <!-- Top Sticky Header -->
   <header class="top-bar">
     <button type="button" class="brand-btn" popovertarget="brand-popover" aria-label="Minstagram menu">
       <svg class="brand-icon" viewBox="0 0 64 64" aria-hidden="true">
         <defs>
-          <linearGradient id="mintLogoGrad" x1="0" y1="1" x2="1" y2="0">
-            <stop offset="0%" stop-color="#059669"/>
-            <stop offset="55%" stop-color="#10b981"/>
-            <stop offset="100%" stop-color="#a7f3d0"/>
+          <linearGradient id="igLogoGrad" x1="0" y1="1" x2="1" y2="0">
+            <stop offset="0%" stop-color="#feda75"/>
+            <stop offset="25%" stop-color="#fa7e1e"/>
+            <stop offset="50%" stop-color="#d62976"/>
+            <stop offset="75%" stop-color="#962fbf"/>
+            <stop offset="100%" stop-color="#4f5bd5"/>
           </linearGradient>
         </defs>
-        <rect width="64" height="64" rx="16" fill="url(#mintLogoGrad)"/>
-        <rect x="14" y="14" width="36" height="36" rx="10" fill="none" stroke="#03110d" stroke-width="4.5"/>
-        <circle cx="32" cy="32" r="8.5" fill="none" stroke="#03110d" stroke-width="4.5"/>
-        <circle cx="42.5" cy="21.5" r="3.2" fill="#03110d"/>
+        <rect width="64" height="64" rx="16" fill="url(#igLogoGrad)"/>
+        <rect x="14" y="14" width="36" height="36" rx="10" fill="none" stroke="#ffffff" stroke-width="4.5"/>
+        <circle cx="32" cy="32" r="8.5" fill="none" stroke="#ffffff" stroke-width="4.5"/>
+        <circle cx="42.5" cy="21.5" r="3.2" fill="#ffffff"/>
       </svg>
       <span class="wordmark">Minstagram</span>
       <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -57,17 +59,17 @@
     <div id="brand-popover" class="brand-popover" popover="auto">
       <div class="popover-meta">
         <strong>Minstagram</strong>
-        <span>Photos only. Zero video budget.</span>
+        <span>Photos only. Live community feed.</span>
       </div>
       <button type="button" class="popover-item" data-open-verify>
-        <span>Mint Verification (100×)</span>
+        <span>Get Verified (100×)</span>
         <span class="popover-tag" id="popover-verify-tag">0/100</span>
       </button>
       <button type="button" class="popover-item" data-open-auth>
         <span id="popover-auth-label">Sign in with Google</span>
       </button>
-      <button type="button" class="popover-item is-danger" id="reset-demo-btn">
-        <span>Reset spoof progress</span>
+      <button type="button" class="popover-item is-danger" id="reset-progress-btn">
+        <span>Reset local counters</span>
       </button>
       <a class="popover-item" href="/webs/">
         <span>← Back to Web Rebuilds</span>
@@ -92,24 +94,23 @@
     </div>
   </header>
 
-  <!-- Scroll-locked feed wrapper -->
   <main id="app-main">
     <!-- TAB VIEW 1: HOME FEED -->
     <section id="view-feed" class="tab-view is-active" aria-label="Home feed">
       <!-- Stories Row -->
       <div class="stories-strip" id="stories-strip" aria-label="Stories"></div>
 
-      <!-- Subtle live spoof HUD -->
-      <div class="spoof-hud">
+      <!-- Subtle live progress bar -->
+      <div class="status-strip">
         <span class="hud-pill" id="hud-posts">Posts: <strong>0/3</strong></span>
         <span class="hud-pill" id="hud-verify">Verified: <strong>0/100</strong></span>
         <span class="hud-pill hud-pill-scroll" id="hud-scroll">Scroll: <strong>0/10</strong></span>
       </div>
 
-      <!-- Feed area (gets blurred on post #11) -->
+      <!-- Feed area (blurred on post #11) -->
       <div id="feed-blur-zone" class="feed-blur-zone">
-        <!-- User uploaded posts go here -->
-        <div id="user-posts-list" class="posts-list"></div>
+        <!-- Live community posts from Firestore (visible to everyone!) -->
+        <div id="community-posts-list" class="posts-list"></div>
 
         <!-- 10 static compressed photo posts -->
         <div id="static-posts-list" class="posts-list"></div>
@@ -120,7 +121,7 @@
             <span class="sentinel-badge">POST #11 · LIMIT REACHED</span>
             <h2>You scrolled past 10 photos.</h2>
             <p>The server hamsters are unplugging the router now.</p>
-            <button type="button" class="btn-mint" id="trigger-lock-btn">See why you're locked out</button>
+            <button type="button" class="btn-ig" id="trigger-lock-btn">See why you're locked out</button>
           </div>
         </article>
       </div>
@@ -134,40 +135,40 @@
             <circle cx="11" cy="11" r="8"></circle>
             <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
           </svg>
-          <input type="search" id="explore-search" placeholder="Search captions (zero AI, just Ctrl+F)" />
+          <input type="search" id="explore-search" placeholder="Search photos and accounts" />
         </label>
-        <p class="subview-note">Static photos only. Video results were permanently deleted to afford domain renewal.</p>
+        <p class="subview-note">Static photos only. Video uploads are turned off to save server costs.</p>
       </div>
       <div id="explore-grid" class="photo-grid"></div>
     </section>
 
     <!-- TAB VIEW 3: REELS (BANNED) -->
-    <section id="view-reels" class="tab-view" hidden aria-label="Videos banned">
+    <section id="view-reels" class="tab-view" hidden aria-label="Videos disabled">
       <div class="empty-ban-view">
         <div class="ban-icon-wrap" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <rect x="2" y="4" width="20" height="16" rx="3"></rect>
             <polygon points="10 9 15 12 10 15 10 9"></polygon>
-            <line x1="2" y1="2" x2="22" y2="22" stroke="#34d399" stroke-width="2.4"></line>
+            <line x1="2" y1="2" x2="22" y2="22" stroke="#ff3040" stroke-width="2.4"></line>
           </svg>
         </div>
         <h2>Reels are illegal here.</h2>
         <p>We banned videos to save server costs. You're welcome.</p>
         <p class="muted-small">Try scrolling 10 normal photos like it's 2013.</p>
-        <button type="button" class="btn-mint" data-switch-tab="feed">Back to Photos</button>
+        <button type="button" class="btn-ig" data-switch-tab="feed">Back to Photos</button>
       </div>
     </section>
 
-    <!-- TAB VIEW 4: MESSAGES (SPOOF) -->
+    <!-- TAB VIEW 4: MESSAGES -->
     <section id="view-messages" class="tab-view" hidden aria-label="Direct messages">
       <div class="subview-pad">
         <h2 class="subview-title">Messages</h2>
         <div class="dm-list">
           <div class="dm-item">
-            <div class="dm-avatar mint-bg">M</div>
+            <div class="dm-avatar ig-bg">M</div>
             <div class="dm-body">
-              <div class="dm-top"><strong>Minstagram Team</strong><span>now</span></div>
-              <p>Have you screamed "I'm a celebrity" 100 times today yet?</p>
+              <div class="dm-top"><strong>Minstagram</strong><span>now</span></div>
+              <p>Have you said "I'm a celebrity" 100 times today yet?</p>
             </div>
           </div>
           <div class="dm-item">
@@ -213,23 +214,22 @@
 
         <div class="profile-identity">
           <div class="name-row">
-            <h2 id="profile-name">Guest User</h2>
+            <h2 id="profile-name">Sign in to post</h2>
             <span id="profile-verified-slot"></span>
           </div>
-          <p class="profile-handle" id="profile-handle">@definitely_not_famous</p>
-          <p class="profile-bio" id="profile-bio">Just here to post 3 photos and beg the mic for a crooked mint checkmark.</p>
+          <p class="profile-handle" id="profile-handle">@not_signed_in</p>
+          <p class="profile-bio" id="profile-bio">Post 3 photos to earn the Certified Minstagrammer badge. Say "I'm a celebrity" 100 times for verification.</p>
           <div id="profile-badges-row" class="badges-row"></div>
         </div>
 
-        <!-- Account bar -->
         <div class="profile-actions">
-          <button type="button" class="btn-mint" id="profile-create-btn">+ Upload Photo</button>
-          <button type="button" class="btn-outline" id="profile-verify-btn">Mint Verify (<span id="profile-verify-count">0</span>/100)</button>
+          <button type="button" class="btn-ig" id="profile-create-btn">+ Upload Photo</button>
+          <button type="button" class="btn-outline" id="profile-verify-btn">Get Verified (<span id="profile-verify-count">0</span>/100)</button>
         </div>
 
         <div class="profile-auth-row">
           <button type="button" class="btn-subtle" id="profile-auth-btn">Sign in with Google</button>
-          <span class="auth-status-text" id="profile-auth-status">Guest spoof mode</span>
+          <span class="auth-status-text" id="profile-auth-status">Sign in required to upload</span>
         </div>
 
         <!-- 3-post Minstagrammer progress card -->
@@ -256,15 +256,15 @@
       </div>
       <div id="profile-posts-grid" class="photo-grid"></div>
       <div id="profile-empty" class="profile-empty">
-        <p>Zero photos posted yet.</p>
-        <button type="button" class="btn-mint" id="empty-upload-btn">Post photo #1</button>
+        <p id="profile-empty-copy">Sign in with Google and upload your first photo.</p>
+        <button type="button" class="btn-ig" id="empty-upload-btn">Upload photo #1</button>
       </div>
     </section>
   </main>
 
-  <!-- Spoof "Use the app" banner matching screenshot -->
+  <!-- Subtle bottom banner matching Instagram mobile web -->
   <div id="app-banner" class="app-banner">
-    <span>We definitely don't have an app. Stay here.</span>
+    <span>Use the web. We definitely don't have an app.</span>
     <button type="button" class="banner-close" id="dismiss-banner-btn" aria-label="Dismiss banner">×</button>
   </div>
 
@@ -281,11 +281,11 @@
         <line x1="20.5" y1="20.5" x2="16.4" y2="16.4"></line>
       </svg>
     </button>
-    <button type="button" class="nav-tab" data-tab="reels" aria-label="Videos banned">
+    <button type="button" class="nav-tab" data-tab="reels" aria-label="Videos disabled">
       <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round">
         <rect x="3" y="3" width="18" height="18" rx="4"></rect>
         <polygon points="10 8.5 16 12 10 15.5 10 8.5"></polygon>
-        <line x1="3" y1="3" x2="21" y2="21" stroke="#34d399" stroke-width="2.1"></line>
+        <line x1="3" y1="3" x2="21" y2="21" stroke="#ff3040" stroke-width="2.1"></line>
       </svg>
     </button>
     <button type="button" class="nav-tab" data-tab="messages" aria-label="Messages">
@@ -308,15 +308,15 @@
     <button type="button" class="modal-x" data-close-dialog="auth-dialog" aria-label="Close">×</button>
     <div class="modal-logo-center">
       <svg class="brand-icon-lg" viewBox="0 0 64 64" aria-hidden="true">
-        <rect width="64" height="64" rx="16" fill="url(#mintLogoGrad)"/>
-        <rect x="14" y="14" width="36" height="36" rx="10" fill="none" stroke="#03110d" stroke-width="4.5"/>
-        <circle cx="32" cy="32" r="8.5" fill="none" stroke="#03110d" stroke-width="4.5"/>
-        <circle cx="42.5" cy="21.5" r="3.2" fill="#03110d"/>
+        <rect width="64" height="64" rx="16" fill="url(#igLogoGrad)"/>
+        <rect x="14" y="14" width="36" height="36" rx="10" fill="none" stroke="#ffffff" stroke-width="4.5"/>
+        <circle cx="32" cy="32" r="8.5" fill="none" stroke="#ffffff" stroke-width="4.5"/>
+        <circle cx="42.5" cy="21.5" r="3.2" fill="#ffffff"/>
       </svg>
       <span class="wordmark-lg">Minstagram</span>
     </div>
-    <h1 id="auth-dialog-title" class="modal-title">Sign in (if you must)</h1>
-    <p class="modal-sub">Use your real Google account via Firebase — or sneak in as a Guest to try all 3 spoof features right now.</p>
+    <h1 id="auth-dialog-title" class="modal-title">Sign in to Minstagram</h1>
+    <p class="modal-sub" id="auth-dialog-sub">Sign in with Google to upload photos, appear in everyone's live feed, and earn badges.</p>
 
     <button type="button" class="btn-google" id="google-signin-btn" autofocus>
       <svg viewBox="0 0 24 24" aria-hidden="true" width="18" height="18">
@@ -328,19 +328,19 @@
       <span>Continue with Google</span>
     </button>
 
-    <button type="button" class="btn-outline full-btn" id="guest-continue-btn">Continue as Guest (Spoof Mode)</button>
+    <button type="button" class="btn-outline full-btn" data-close-dialog="auth-dialog">Browse feed without signing in</button>
     <p id="auth-feedback" class="modal-feedback" role="status" hidden></p>
   </div>
 </dialog>
 
 <!-- =========================================================
-     DIALOG 2: Create Photo Post (Feature #1)
+     DIALOG 2: Create Photo Post (Signed-in users only, shared via Firestore)
      ========================================================= -->
 <dialog id="create-dialog" class="modal-sheet" closedby="any" aria-labelledby="create-dialog-title">
   <form class="modal-card" id="create-post-form" novalidate>
     <button type="button" class="modal-x" data-close-dialog="create-dialog" aria-label="Close">×</button>
     <h1 id="create-dialog-title" class="modal-title">New Photo Post</h1>
-    <p class="modal-sub" id="create-progress-copy">Photos only. Videos are banned. Post 3 to unlock an absurdly shiny badge.</p>
+    <p class="modal-sub" id="create-progress-copy">Photos only. Your post will be visible to everyone on Minstagram.</p>
 
     <label class="upload-drop" id="upload-drop">
       <input type="file" id="post-file-input" accept="image/*" />
@@ -348,7 +348,7 @@
       <div id="upload-placeholder" class="upload-placeholder">
         <span class="upload-plus">+</span>
         <strong>Choose a photo</strong>
-        <span class="muted-small">Compressed locally · saved in localStorage</span>
+        <span class="muted-small">Compressed automatically · shared to the live feed</span>
       </div>
     </label>
 
@@ -359,7 +359,7 @@
 
     <p id="create-error" class="modal-feedback" role="alert" hidden></p>
 
-    <button type="submit" class="btn-mint full-btn" id="publish-post-btn">Share Photo</button>
+    <button type="submit" class="btn-ig full-btn" id="publish-post-btn">Share Photo</button>
   </form>
 </dialog>
 
@@ -375,26 +375,34 @@
       <span>CERTIFIED<br>MINSTAGRAMMER</span>
       <span class="badge-sub">3 WHOLE PHOTOS</span>
     </div>
-    <p class="celebration-copy">Stop everything. Alert the press. Frame this and put it on your LinkedIn — you literally uploaded <strong>3 compressed JPEGs</strong> to localStorage.</p>
+    <p class="celebration-copy">Stop everything. Alert the press. Frame this and put it on your LinkedIn — you literally shared <strong>3 photos</strong> on Minstagram.</p>
     <div class="modal-btn-row">
-      <button type="button" class="btn-mint full-btn" id="celebration-profile-btn" autofocus>Admire My Badge</button>
+      <button type="button" class="btn-ig full-btn" id="celebration-profile-btn" autofocus>Admire My Badge</button>
       <button type="button" class="btn-outline full-btn" data-close-dialog="celebration-dialog">Back to Feed</button>
     </div>
   </div>
 </dialog>
 
 <!-- =========================================================
-     DIALOG 4: "I'm a Celebrity" 100x Verification Gate (Feature #2)
+     DIALOG 4: "I'm a Celebrity" 100x Verification Gate
      ========================================================= -->
 <dialog id="verify-dialog" class="modal-sheet" closedby="any" aria-labelledby="verify-title">
   <div class="modal-card verify-card">
     <button type="button" class="modal-x" data-close-dialog="verify-dialog" aria-label="Close">×</button>
     <span class="verify-eyebrow">VERIFICATION APPLICATION</span>
     <h1 id="verify-title" class="modal-title">The 100× Celebrity Gate</h1>
-    <p class="modal-sub">Say <strong>"I'm a celebrity"</strong> into your mic <strong>100 times</strong> to unlock a slightly crooked, shiny Mint-Green Verified Badge.</p>
+    <p class="modal-sub">Say <strong>"I'm a celebrity"</strong> into your mic <strong>100 times</strong> to unlock a slightly crooked, shiny Verified Badge visible on your posts.</p>
 
     <div class="verify-meter">
       <svg class="ring-svg" viewBox="0 0 120 120" aria-hidden="true">
+        <defs>
+          <linearGradient id="igRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#feda75"/>
+            <stop offset="35%" stop-color="#fa7e1e"/>
+            <stop offset="70%" stop-color="#d62976"/>
+            <stop offset="100%" stop-color="#0095f6"/>
+          </linearGradient>
+        </defs>
         <circle class="ring-track" cx="60" cy="60" r="52"></circle>
         <circle class="ring-progress" id="verify-ring" cx="60" cy="60" r="52" stroke-dasharray="326.72" stroke-dashoffset="326.72"></circle>
       </svg>
@@ -407,7 +415,7 @@
     <p class="verify-roast" id="verify-roast" aria-live="polite">Tap start and say "I'm a celebrity" out loud. Yes, right now.</p>
     <div class="transcript-box" id="verify-transcript">Waiting for microphone...</div>
 
-    <button type="button" class="btn-mint full-btn" id="toggle-mic-btn" autofocus>
+    <button type="button" class="btn-ig full-btn" id="toggle-mic-btn" autofocus>
       <span class="mic-dot" aria-hidden="true"></span>
       <span id="toggle-mic-label">Start Microphone</span>
     </button>
@@ -417,7 +425,7 @@
     <details class="cheat-disclosure">
       <summary>Mic blocked or browser unsupported?</summary>
       <div class="cheat-body">
-        <p>We strictly recommend suffering through it out loud in Chrome/Edge. But if your browser won't cooperate:</p>
+        <p>We strictly recommend saying it out loud in Chrome/Edge. If your browser won't cooperate:</p>
         <div class="cheat-row">
           <button type="button" class="btn-outline" id="cheat-plus-1">I said it (+1)</button>
           <button type="button" class="btn-subtle" id="cheat-plus-10">Shameless (+10)</button>
@@ -428,7 +436,7 @@
 </dialog>
 
 <!-- =========================================================
-     DIALOG 5: The 10-Post Scroll Lock (Feature #3)
+     DIALOG 5: The 10-Post Scroll Lock
      ========================================================= -->
 <dialog id="lock-dialog" class="modal-sheet lock-dialog" aria-labelledby="lock-title">
   <div class="modal-card lock-card">
@@ -442,7 +450,7 @@
     <h1 id="lock-title" class="lock-roast" aria-live="polite">Go touch grass bro.</h1>
     <p class="modal-sub">Post #11 is classified. You've already consumed your daily quota of 10 static photos.</p>
     <div class="modal-btn-row">
-      <button type="button" class="btn-mint full-btn" id="lock-top-btn" autofocus>Fine, take me to the top</button>
+      <button type="button" class="btn-ig full-btn" id="lock-top-btn" autofocus>Fine, take me to the top</button>
       <button type="button" class="btn-outline full-btn" id="lock-next-roast-btn">Roast me again</button>
       <button type="button" class="btn-subtle full-btn" id="lock-unlock-btn">I promise to call my mom (dismiss)</button>
     </div>
@@ -450,7 +458,7 @@
 </dialog>
 
 <!-- =========================================================
-     DIALOG 6: Spoof Story / Notifications
+     DIALOG 6: Story / Notifications / Post Preview
      ========================================================= -->
 <dialog id="info-dialog" class="modal-sheet" closedby="any" aria-labelledby="info-dialog-title">
   <div class="modal-card">

@@ -83,7 +83,7 @@
       "route": "/webs/minstagram/",
       "url": "/webs/minstagram/",
       "urlLabel": "Launch Minstagram",
-      "description": "A parody Instagram web rebuild with Google Sign-In, the 3-post Certified Minstagrammer confetti parade, the 100× 'I'm a celebrity' voice verification gate, and a 10-photo scroll lock.",
+      "description": "An Instagram-style photos-only web app with Google Sign-In, a live shared photo feed, the 3-post Certified Minstagrammer badge, the 100× 'I'm a celebrity' voice verification gate, and a 10-photo scroll lock.",
       "featured": true
     }
   ]
