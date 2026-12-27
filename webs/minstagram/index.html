@@ -7,10 +7,10 @@
 <meta name="robots" content="index, follow, max-image-preview:large" />
 
 <title>Minstagram</title>
-<meta name="description" content="Photos only. Sign in with Google, share photos to the live feed, view profiles, message people, earn badges, and stop at 10 photos.">
+<meta name="description" content="Photos only. Sign in with Google, share real photos to the live feed, follow accounts, send real-time direct messages, comment, and earn badges.">
 
 <meta property="og:title" content="Minstagram" />
-<meta property="og:description" content="Photos only. Sign in with Google, share photos, view accounts, and send direct messages." />
+<meta property="og:description" content="Photos only. Real accounts, real photos, live following, comments, and real-time direct messages." />
 <meta property="og:url" content="https://mohamedtharik.in/webs/minstagram/" />
 <meta property="og:type" content="website" />
 
@@ -19,7 +19,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Grand+Hotel&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./styles.css?v=20261227c">
+<link rel="stylesheet" href="./styles.css?v=20261227d">
 </head>
 <body>
 
@@ -59,7 +59,7 @@
     <div id="brand-popover" class="brand-popover" popover="auto">
       <div class="popover-meta">
         <strong>Minstagram</strong>
-        <span>Photos only. Live community feed.</span>
+        <span>Real accounts. Photos only.</span>
       </div>
       <button type="button" class="popover-item" data-open-verify>
         <span>Get Verified (100×)</span>
@@ -68,8 +68,8 @@
       <button type="button" class="popover-item" data-open-auth>
         <span id="popover-auth-label">Sign in with Google</span>
       </button>
-      <button type="button" class="popover-item is-danger" id="reset-progress-btn">
-        <span>Reset local counters</span>
+      <button type="button" class="popover-item" id="reset-scroll-btn">
+        <span>Reset scroll check-in</span>
       </button>
       <a class="popover-item" href="/webs/">
         <span>← Back to Web Rebuilds</span>
@@ -77,13 +77,13 @@
     </div>
 
     <div class="top-actions">
-      <button type="button" class="icon-btn" id="open-create-btn" aria-label="Create post" title="New photo post">
+      <button type="button" class="icon-btn" id="open-create-btn" aria-label="Create post">
         <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <line x1="12" y1="5" x2="12" y2="19"></line>
           <line x1="5" y1="12" x2="19" y2="12"></line>
         </svg>
       </button>
-      <button type="button" class="icon-btn has-dot" id="open-notifs-btn" aria-label="Notifications" title="Notifications">
+      <button type="button" class="icon-btn" id="open-notifs-btn" aria-label="Activity">
         <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round">
           <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
         </svg>
@@ -95,44 +95,54 @@
   <main id="app-main">
     <!-- TAB VIEW 1: HOME FEED -->
     <section id="view-feed" class="tab-view is-active" aria-label="Home feed">
-      <div class="stories-strip" id="stories-strip" aria-label="Stories"></div>
+      <div class="stories-strip" id="stories-strip" aria-label="Recent posters"></div>
 
       <div class="status-strip">
-        <span class="hud-pill" id="hud-posts">Posts: <strong>0/3</strong></span>
-        <span class="hud-pill" id="hud-verify">Verified: <strong>0/100</strong></span>
+        <button type="button" class="hud-pill hud-pill-btn" id="hud-posts">Posts: <strong>0/3</strong></button>
+        <button type="button" class="hud-pill hud-pill-btn" id="hud-verify">Verified: <strong>0/100</strong></button>
         <span class="hud-pill hud-pill-scroll" id="hud-scroll">Scroll: <strong>0/10</strong></span>
+      </div>
+
+      <div class="feed-filter-tabs" role="tablist" aria-label="Feed filter">
+        <button type="button" role="tab" class="feed-filter-tab" data-feed-filter="all" aria-selected="true">All posts</button>
+        <button type="button" role="tab" class="feed-filter-tab" data-feed-filter="following" aria-selected="false">Following</button>
       </div>
 
       <div id="feed-blur-zone" class="feed-blur-zone">
         <div id="community-posts-list" class="posts-list"></div>
-        <div id="static-posts-list" class="posts-list"></div>
+        <div id="feed-status-box" class="empty-state-box" hidden></div>
 
-        <div class="feed-end-note">
+        <div id="feed-end-note" class="feed-end-note" hidden>
           <p>You're all caught up.</p>
-          <span class="muted-small">Upload a photo to add it to the top of everyone's feed.</span>
+          <span class="muted-small">Share a photo to add it to the top of everyone's feed.</span>
         </div>
       </div>
     </section>
 
-    <!-- TAB VIEW 2: EXPLORE (SEARCH ACCOUNTS + PHOTOS) -->
+    <!-- TAB VIEW 2: EXPLORE (REAL ACCOUNTS + REAL PHOTOS) -->
     <section id="view-explore" class="tab-view" hidden aria-label="Explore accounts and photos">
       <div class="subview-pad">
-        <label class="search-wrap">
-          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="11" cy="11" r="8"></circle>
-            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-          </svg>
-          <input type="search" id="explore-search" placeholder="Search accounts or captions" />
-        </label>
+        <search>
+          <label for="explore-search" class="sr-only">Search accounts or captions</label>
+          <div class="search-wrap">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input type="search" id="explore-search" name="q" placeholder="Search real accounts or captions" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" />
+          </div>
+        </search>
       </div>
 
       <div id="explore-accounts-wrap" class="explore-accounts-wrap">
         <div class="section-mini-label">Accounts</div>
         <div id="explore-accounts-list" class="accounts-list"></div>
+        <p id="explore-accounts-empty" class="dm-hint" hidden>No accounts found.</p>
       </div>
 
       <div class="section-mini-label">Photos</div>
       <div id="explore-grid" class="photo-grid"></div>
+      <p id="explore-photos-empty" class="dm-hint" hidden>No photos shared yet.</p>
     </section>
 
     <!-- TAB VIEW 3: REELS (DISABLED) -->
@@ -158,7 +168,7 @@
       <div id="dm-inbox-panel">
         <div class="view-topbar">
           <h2 class="view-topbar-title" id="dm-inbox-handle">Messages</h2>
-          <button type="button" class="icon-btn" id="dm-new-btn" aria-label="Find someone to message" title="Message someone">
+          <button type="button" class="icon-btn" id="dm-new-btn" aria-label="Browse people to message">
             <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
               <path d="M12 20h9"></path>
               <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
@@ -174,17 +184,33 @@
             </svg>
           </div>
           <h3>Your messages</h3>
-          <p>Sign in with Google to message anyone on Minstagram.</p>
+          <p>Sign in with Google to message real accounts on Minstagram.</p>
           <button type="button" class="btn-ig" data-open-auth>Sign in with Google</button>
         </div>
 
         <div id="dm-signed-in" hidden>
+          <div class="subview-pad">
+            <search>
+              <label for="dm-search-input" class="sr-only">Search messages or people</label>
+              <div class="search-wrap">
+                <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="11" cy="11" r="8"></circle>
+                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+                <input type="search" id="dm-search-input" name="dmq" placeholder="Search chats or people" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" />
+              </div>
+            </search>
+          </div>
+
+          <p id="dm-status-note" class="dm-error-note" role="alert" hidden></p>
+
           <div class="section-mini-label">Chats</div>
           <div id="dm-conversations-list" class="dm-list"></div>
           <p id="dm-no-chats" class="dm-hint" hidden>No chats yet — pick someone below to start a conversation.</p>
 
           <div class="section-mini-label" id="dm-people-heading">People on Minstagram</div>
           <div id="dm-people-list" class="dm-list"></div>
+          <p id="dm-no-people" class="dm-hint" hidden>No other accounts yet.</p>
         </div>
       </div>
 
@@ -213,13 +239,14 @@
         </div>
 
         <form id="dm-composer" class="dm-composer" autocomplete="off">
-          <input type="text" id="dm-input" maxlength="500" placeholder="Message..." aria-label="Write a message" />
+          <label for="dm-input" class="sr-only">Write a message</label>
+          <input type="text" id="dm-input" name="message" maxlength="500" placeholder="Message..." enterkeyhint="send" />
           <button type="submit" id="dm-send-btn" class="dm-send-btn">Send</button>
         </form>
       </div>
     </section>
 
-    <!-- TAB VIEW 5: PROFILE (OWN OR ANY OTHER USER) -->
+    <!-- TAB VIEW 5: PROFILE (OWN OR ANY OTHER REAL USER) -->
     <section id="view-profile" class="tab-view" hidden aria-label="Profile">
       <div class="view-topbar profile-topbar">
         <div class="profile-topbar-left">
@@ -233,12 +260,23 @@
             <span id="profile-top-verified"></span>
           </div>
         </div>
-        <button type="button" class="icon-btn" id="profile-create-top-btn" aria-label="Create post" title="New photo post">
-          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-            <line x1="12" y1="5" x2="12" y2="19"></line>
-            <line x1="5" y1="12" x2="19" y2="12"></line>
-          </svg>
-        </button>
+        <div class="profile-topbar-actions">
+          <button type="button" class="icon-btn" id="profile-share-top-btn" aria-label="Share profile" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round">
+              <circle cx="18" cy="5" r="3"></circle>
+              <circle cx="6" cy="12" r="3"></circle>
+              <circle cx="18" cy="19" r="3"></circle>
+              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
+              <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
+            </svg>
+          </button>
+          <button type="button" class="icon-btn" id="profile-create-top-btn" aria-label="Create post">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+          </button>
+        </div>
       </div>
 
       <div class="profile-header">
@@ -265,14 +303,14 @@
             <strong id="profile-name">Sign in to post</strong>
             <span id="profile-verified-slot"></span>
           </div>
-          <p class="profile-bio" id="profile-bio">Photos only. No reels. No excuses.</p>
+          <p class="profile-bio" id="profile-bio" hidden></p>
           <div id="profile-badges-row" class="badges-row"></div>
         </div>
 
         <!-- Dynamic action buttons (own vs other user) -->
         <div class="profile-actions" id="profile-actions-row">
-          <button type="button" class="btn-ig-flat" id="profile-primary-btn">Share photo</button>
-          <button type="button" class="btn-ig-flat" id="profile-secondary-btn">Get verified</button>
+          <button type="button" class="btn-ig-flat" id="profile-primary-btn">Edit profile</button>
+          <button type="button" class="btn-ig-flat" id="profile-secondary-btn">Share photo</button>
         </div>
       </div>
 
@@ -326,7 +364,7 @@
             </svg>
           </div>
           <h3>Save</h3>
-          <p>Bookmark photos from the feed to keep them here.</p>
+          <p>Bookmark photos from the feed to keep them privately in your account.</p>
         </div>
       </div>
 
@@ -358,7 +396,7 @@
 
           <div class="profile-account-row" id="profile-account-footer">
             <button type="button" class="btn-subtle" id="profile-auth-btn">Sign in with Google</button>
-            <span class="auth-status-text" id="profile-auth-status">Sign in required to upload</span>
+            <span class="auth-status-text" id="profile-auth-status">Sign in required to post</span>
           </div>
         </div>
       </div>
@@ -391,11 +429,14 @@
         <line x1="3" y1="3" x2="21" y2="21" stroke="#ff3040" stroke-width="2.1"></line>
       </svg>
     </button>
-    <button type="button" class="nav-tab" data-tab="messages" aria-label="Messages">
-      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round">
-        <line x1="22" y1="2" x2="11" y2="13"></line>
-        <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
-      </svg>
+    <button type="button" class="nav-tab" id="nav-messages-btn" data-tab="messages" aria-label="Messages">
+      <span class="nav-icon-wrap">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round">
+          <line x1="22" y1="2" x2="11" y2="13"></line>
+          <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+        </svg>
+        <span id="nav-dm-dot" class="nav-unread-dot" hidden aria-hidden="true"></span>
+      </span>
     </button>
     <button type="button" class="nav-tab" data-tab="profile" aria-label="Profile">
       <span class="nav-avatar" id="nav-avatar">?</span>
@@ -419,7 +460,7 @@
       <span class="wordmark-lg">Minstagram</span>
     </div>
     <h1 id="auth-dialog-title" class="modal-title">Sign in to Minstagram</h1>
-    <p class="modal-sub" id="auth-dialog-sub">Sign in with Google to upload photos, message people, and earn badges.</p>
+    <p class="modal-sub" id="auth-dialog-sub">Sign in with Google to upload photos, follow accounts, comment, and send direct messages.</p>
 
     <button type="button" class="btn-google" id="google-signin-btn" autofocus>
       <svg viewBox="0 0 24 24" aria-hidden="true" width="18" height="18">
@@ -448,7 +489,7 @@
     </div>
 
     <div class="ig-create-stage" id="upload-drop">
-      <input type="file" id="post-file-input" accept="image/*" aria-label="Choose a photo" />
+      <input type="file" id="post-file-input" name="photo" accept="image/*" aria-label="Choose a photo" />
       <img id="post-preview-img" alt="Selected photo preview" hidden />
       <button type="button" class="ig-change-photo-btn" id="change-photo-btn" hidden>Change photo</button>
       <div id="upload-placeholder" class="ig-create-empty">
@@ -468,10 +509,10 @@
         <span class="ig-compose-avatar" id="create-author-avatar">?</span>
         <strong id="create-author-handle">member</strong>
       </div>
-      <label class="caption-field">
-        <span class="sr-only">Caption</span>
-        <textarea id="post-caption-input" rows="3" maxlength="220" placeholder="Write a caption..."></textarea>
-      </label>
+      <div class="caption-field">
+        <label for="post-caption-input" class="sr-only">Caption</label>
+        <textarea id="post-caption-input" name="caption" rows="3" maxlength="220" placeholder="Write a caption..."></textarea>
+      </div>
       <div class="ig-compose-meta">
         <span id="create-progress-copy">Photos only · 0/3 to badge</span>
         <span id="caption-char-count">0/220</span>
@@ -578,20 +619,112 @@
 </dialog>
 
 <!-- =========================================================
-     DIALOG 6: Story / Notifications / Post Preview
+     DIALOG 6: Story / Activity / Post Preview / Follow Lists / Share to DM
      ========================================================= -->
 <dialog id="info-dialog" class="modal-sheet" closedby="any" aria-labelledby="info-dialog-title">
   <div class="modal-card">
     <button type="button" class="modal-x" data-close-dialog="info-dialog" aria-label="Close">×</button>
-    <h1 id="info-dialog-title" class="modal-title">Story</h1>
+    <h1 id="info-dialog-title" class="modal-title">Info</h1>
     <div id="info-dialog-body" class="info-dialog-body"></div>
     <button type="button" class="btn-outline full-btn" data-close-dialog="info-dialog">Close</button>
+  </div>
+</dialog>
+
+<!-- =========================================================
+     DIALOG 7: Real-Time Post Comments
+     ========================================================= -->
+<dialog id="comments-dialog" class="modal-sheet comments-sheet" closedby="any" aria-labelledby="comments-dialog-title">
+  <div class="modal-card comments-card">
+    <button type="button" class="modal-x" data-close-dialog="comments-dialog" aria-label="Close">×</button>
+    <h1 id="comments-dialog-title" class="modal-title">Comments</h1>
+    <div id="comments-list" class="comments-list"></div>
+    <p id="comments-error" class="modal-feedback" role="alert" hidden></p>
+    <form id="comment-form" class="comment-composer" autocomplete="off">
+      <label for="comment-input" class="sr-only">Add a comment</label>
+      <input type="text" id="comment-input" name="comment" maxlength="300" placeholder="Add a comment..." enterkeyhint="send" />
+      <button type="submit" id="comment-send-btn" class="dm-send-btn">Post</button>
+    </form>
+  </div>
+</dialog>
+
+<!-- =========================================================
+     DIALOG 8: Edit Profile (Name, Handle, Bio)
+     ========================================================= -->
+<dialog id="edit-profile-dialog" class="modal-sheet" closedby="any" aria-labelledby="edit-profile-title">
+  <form class="modal-card" id="edit-profile-form" novalidate>
+    <button type="button" class="modal-x" data-close-dialog="edit-profile-dialog" aria-label="Close">×</button>
+    <h1 id="edit-profile-title" class="modal-title">Edit profile</h1>
+
+    <div class="form-field">
+      <label for="edit-display-name">Display name</label>
+      <input type="text" id="edit-display-name" name="displayName" maxlength="80" autocomplete="name" required autofocus />
+    </div>
+
+    <div class="form-field">
+      <label for="edit-handle">Username</label>
+      <input type="text" id="edit-handle" name="handle" maxlength="49" aria-describedby="edit-handle-help" autocomplete="username" autocorrect="off" autocapitalize="none" spellcheck="false" required />
+      <span id="edit-handle-help" class="field-hint">Letters, numbers, dots, underscores, or dashes.</span>
+    </div>
+
+    <div class="form-field">
+      <div class="field-label-row">
+        <label for="edit-bio">Bio</label>
+        <span id="edit-bio-count" class="field-hint">0/160</span>
+      </div>
+      <textarea id="edit-bio" name="bio" rows="3" maxlength="160" placeholder="Tell people about yourself..."></textarea>
+    </div>
+
+    <p id="edit-profile-error" class="modal-feedback" role="alert" hidden></p>
+
+    <div class="modal-btn-row">
+      <button type="submit" class="btn-ig full-btn" id="edit-profile-save-btn">Save changes</button>
+      <button type="button" class="btn-outline full-btn" data-close-dialog="edit-profile-dialog">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- =========================================================
+     DIALOG 9: Edit Post Caption
+     ========================================================= -->
+<dialog id="edit-caption-dialog" class="modal-sheet" closedby="any" aria-labelledby="edit-caption-title">
+  <form class="modal-card" id="edit-caption-form" novalidate>
+    <button type="button" class="modal-x" data-close-dialog="edit-caption-dialog" aria-label="Close">×</button>
+    <h1 id="edit-caption-title" class="modal-title">Edit caption</h1>
+
+    <div class="form-field">
+      <div class="field-label-row">
+        <label for="edit-caption-input">Caption</label>
+        <span id="edit-caption-count" class="field-hint">0/220</span>
+      </div>
+      <textarea id="edit-caption-input" name="caption" rows="4" maxlength="220" placeholder="Write a caption..." autofocus></textarea>
+    </div>
+
+    <p id="edit-caption-error" class="modal-feedback" role="alert" hidden></p>
+
+    <div class="modal-btn-row">
+      <button type="submit" class="btn-ig full-btn" id="edit-caption-save-btn">Save caption</button>
+      <button type="button" class="btn-outline full-btn" data-close-dialog="edit-caption-dialog">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- =========================================================
+     DIALOG 10: Confirm Delete
+     ========================================================= -->
+<dialog id="confirm-delete-dialog" class="modal-sheet" closedby="any" aria-labelledby="confirm-delete-title">
+  <div class="modal-card confirm-card">
+    <h1 id="confirm-delete-title" class="modal-title">Delete post?</h1>
+    <p id="confirm-delete-copy" class="modal-sub">This permanently removes the photo from the live feed.</p>
+    <div class="modal-btn-row">
+      <button type="button" class="btn-danger full-btn" id="confirm-delete-btn">Delete</button>
+      <button type="button" class="btn-outline full-btn" data-close-dialog="confirm-delete-dialog" autofocus>Cancel</button>
+    </div>
   </div>
 </dialog>
 
 <!-- Toast container -->
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-<script type="module" src="./app.js?v=20261227c"></script>
+<script type="module" src="./app.js?v=20261227d"></script>
 </body>
 </html>

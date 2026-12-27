@@ -28,6 +28,20 @@ rules_version = '2';
 //   - verified: bool (required, immutable; spoof-app client-attested flag)
 //   - likedBy: list<string> (required, max 10000 items, must be [] on create; ±1 own UID toggle on update)
 //
+// Subcollection: posts/{postId}/comments
+// Document ID: {commentId} (auto-generated)
+// Access: Public read (non-PII community feed comments).
+//         Create: Authenticated users only; parent posts/{postId} MUST exist.
+//         Update: Denied (if false; immutable comment history).
+//         Delete: Authenticated comment author OR parent post owner.
+// Fields:
+//   - uid: string (required, 1..128 chars, must equal request.auth.uid on create)
+//   - authorName: string (required, 1..80 chars, non-blank after trim)
+//   - authorHandle: string (required, 2..50 chars, optional '@' + [a-zA-Z0-9._-])
+//   - authorAvatar: string (required, 0..500 chars, empty or valid https:// URL)
+//   - text: string (required, 1..300 chars, non-blank after trim)
+//   - createdAt: timestamp (required, must equal request.time on create)
+//
 // Collection: profiles
 // Document ID: {uid} (must match Firebase Auth UID)
 // Access: Public read (explicitly requested for account discovery with limit(50);
@@ -37,11 +51,21 @@ rules_version = '2';
 //   - displayName: string (required, 1..80 chars, non-blank after trim)
 //   - handle: string (required, 2..50 chars, optional '@' + [a-zA-Z0-9._-])
 //   - photoURL: string (required, 0..500 chars, empty or valid https:// URL)
+//   - bio: string (optional, 0..160 chars)
 //   - postCount: int (required, 0..10000)
 //   - certifiedMinstagrammer: bool (required; spoof-app client-attested flag)
 //   - celebrityCount: int (required, 0..100)
 //   - mintVerified: bool (required; spoof-app client-attested flag)
 //   - updatedAt: timestamp (required, must equal request.time on create and update)
+//
+// Subcollection: profiles/{uid}/saved
+// Document ID: {postId} (must match postId field; supports community and static seed IDs)
+// Access: Strictly private per user (owner only: request.auth.uid == uid).
+//         Read / Create / Delete: Profile owner only.
+//         Update: Denied (if false; immutable bookmark entry).
+// Fields:
+//   - postId: string (required, 1..128 chars, must equal document ID {postId})
+//   - savedAt: timestamp (required, must equal request.time on create)
 //
 // Collection: conversations
 // Document ID: {convId} (deterministic sorted pair: participants[0] + '__' + participants[1])
@@ -183,6 +207,13 @@ service cloud.firestore {
         );
     }
 
+    // Check if the signed-in user is the owner of an existing parent post doc
+    function isParentPostOwner(postId) {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/posts/$(postId)) &&
+        get(/databases/$(database)/documents/posts/$(postId)).data.uid == request.auth.uid;
+    }
+
     // Check if the signed-in user is listed in a conversation document's participants
     function isConversationMember(data) {
       return isAuthenticated() && (request.auth.uid in data.participants);
@@ -290,8 +321,32 @@ service cloud.firestore {
         data.likedBy is list && data.likedBy.size() <= 10000;
     }
 
-    function isValidProfile(data) {
+    function isValidComment(data) {
       let allowedFields = [
+        'uid',
+        'authorName',
+        'authorHandle',
+        'authorAvatar',
+        'text',
+        'createdAt'
+      ];
+      return hasExactFields(data, allowedFields) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.authorName is string &&
+        data.authorName.size() >= 1 &&
+        data.authorName.size() <= 80 &&
+        data.authorName.trim().size() >= 1 &&
+        isValidHandle(data.authorHandle) &&
+        isValidOptionalHttpsUrl(data.authorAvatar, 500) &&
+        data.text is string &&
+        data.text.size() >= 1 &&
+        data.text.size() <= 300 &&
+        data.text.trim().size() >= 1 &&
+        data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    function isValidProfile(data) {
+      let requiredFields = [
         'displayName',
         'handle',
         'photoURL',
@@ -301,18 +356,45 @@ service cloud.firestore {
         'mintVerified',
         'updatedAt'
       ];
-      return hasExactFields(data, allowedFields) &&
+      let allowedFields = [
+        'displayName',
+        'handle',
+        'photoURL',
+        'postCount',
+        'certifiedMinstagrammer',
+        'celebrityCount',
+        'mintVerified',
+        'updatedAt',
+        'bio'
+      ];
+      return data.keys().hasAll(requiredFields) &&
+        data.keys().hasOnly(allowedFields) &&
         data.displayName is string &&
         data.displayName.size() >= 1 &&
         data.displayName.size() <= 80 &&
         data.displayName.trim().size() >= 1 &&
         isValidHandle(data.handle) &&
         isValidOptionalHttpsUrl(data.photoURL, 500) &&
+        (!('bio' in data) ||
+          (data.bio is string && data.bio.size() >= 0 && data.bio.size() <= 160)) &&
         data.postCount is int && data.postCount >= 0 && data.postCount <= 10000 &&
         data.certifiedMinstagrammer is bool &&
         data.celebrityCount is int && data.celebrityCount >= 0 && data.celebrityCount <= 100 &&
         data.mintVerified is bool &&
         data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidSavedPost(postId, data) {
+      let allowedFields = [
+        'postId',
+        'savedAt'
+      ];
+      return hasExactFields(data, allowedFields) &&
+        data.postId is string &&
+        data.postId == postId &&
+        data.postId.size() >= 1 &&
+        data.postId.size() <= 128 &&
+        data.savedAt is timestamp && data.savedAt == request.time;
     }
 
     function isValidConversation(convId, data) {
@@ -395,6 +477,20 @@ service cloud.firestore {
         );
 
       allow delete: if isDocOwner();
+
+      // Public non-PII community post comments (immutable; requires existing parent post on create)
+      match /comments/{commentId} {
+        allow read: if true;
+
+        allow create: if isAuthenticated() &&
+          exists(/databases/$(database)/documents/posts/$(postId)) &&
+          isValidComment(request.resource.data) &&
+          uidMatchesAuth(request.resource.data);
+
+        allow update: if false;
+
+        allow delete: if isDocOwner() || isParentPostOwner(postId);
+      }
     }
 
     // Public non-PII user profiles (never store email or private data here)
@@ -408,6 +504,18 @@ service cloud.firestore {
         isValidProfile(request.resource.data);
 
       allow delete: if isOwner(uid);
+
+      // Strictly private user bookmarks (owner only; immutable entries)
+      match /saved/{postId} {
+        allow read: if isOwner(uid);
+
+        allow create: if isOwner(uid) &&
+          isValidSavedPost(postId, request.resource.data);
+
+        allow update: if false;
+
+        allow delete: if isOwner(uid);
+      }
     }
 
     // Participant-only 1-on-1 Direct Message conversations (deterministic sorted convId)
