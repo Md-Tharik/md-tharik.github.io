@@ -1,9 +1,9 @@
 /* =========================================================
-   Minstagram — Fully Real Firestore-Powered Web App
-   Real Google Auth · Real Photo Feed · Following & Feed Filter
-   Real Follower/Following Counts & Lists · Real-Time DMs
-   Real Comments · Real Saved · Real Profile Editing
-   Zero hardcoded accounts, photos, stories, or fake counts
+   Minstagram — Firebase Auth ONLY + Supabase Storage & Postgres
+   Google Sign-In via Firebase Auth · Binary photos in Supabase Storage
+   Public feed/profiles/likes/comments/follows via Supabase + Realtime
+   Private DMs/saved & all writes via verified Edge Function `minstagram-api`
+   Zero base64 · Zero hardcoded accounts/photos · Responsive desktop/mobile
    ========================================================= */
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js';
 import {
@@ -13,30 +13,13 @@ import {
   signOut,
   onAuthStateChanged
 } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
-import {
-  getFirestore,
-  collection,
-  addDoc,
-  deleteDoc,
-  doc,
-  setDoc,
-  getDoc,
-  updateDoc,
-  query,
-  where,
-  orderBy,
-  limit,
-  onSnapshot,
-  serverTimestamp,
-  arrayUnion,
-  arrayRemove
-} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
 
 if (!Object.hasOwn(HTMLElement.prototype, 'popover')) {
   import('https://unpkg.com/@oddbird/popover-polyfill@latest/dist/popover.min.js').catch(() => {});
 }
 
-/* ---------- Firebase Initialization ---------- */
+/* ---------- Firebase Initialization (AUTH ONLY) ---------- */
 const firebaseConfig = {
   apiKey: 'AIzaSyCv9WzO2LODdrwe3HPuwaKQZPCWb2-ksms',
   authDomain: 'minstagram-e5f2d.firebaseapp.com',
@@ -46,17 +29,29 @@ const firebaseConfig = {
   appId: '1:1006094647737:web:b7ea984a9b5b675a6d3668'
 };
 
+/* ---------- Supabase Initialization (STORAGE + POSTGRES + REALTIME) ---------- */
+const SUPABASE_URL = 'https://gwlavhlagryfzkpkolzf.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_Kl4N-PhtFcPJwtQQyFAMww_NZwNgkRN';
+const API_URL = `${SUPABASE_URL}/functions/v1/minstagram-api`;
+
 let auth = null;
-let db = null;
 let googleProvider = null;
+let supabase = null;
+
 try {
   const firebaseApp = initializeApp(firebaseConfig);
   auth = getAuth(firebaseApp);
-  db = getFirestore(firebaseApp);
   googleProvider = new GoogleAuthProvider();
 } catch (err) {
   auth = null;
-  db = null;
+}
+
+try {
+  supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+  });
+} catch (err) {
+  supabase = null;
 }
 
 /* ---------- Per-Account Local State (UI + Cache Only) ---------- */
@@ -115,39 +110,29 @@ function saveBadgeCache(uid, badges) {
 
 let uiState = loadUiState();
 let currentUser = null;
-let ownProfileData = null;        // Firestore profiles/{uid} for signed-in user
+let ownProfileData = null;        // normalized profile object for signed-in user
 let badgeState = emptyBadgeState();
 
-/* ---------- Live Firestore Collections ---------- */
-let communityPosts = [];
-let directoryProfiles = [];
-let globalFollows = [];           // fallback global edges (up to 500)
-let ownFollowingEdges = [];       // exact edges where followerUid == currentUser.uid
-let ownFollowerEdges = [];        // exact edges where targetUid == currentUser.uid
-let viewedFollowersEdges = [];    // exact edges where targetUid == viewedProfileUid
-let viewedFollowingEdges = [];    // exact edges where followerUid == viewedProfileUid
-let viewedEdgesUid = '';
-let savedPostIds = new Set();     // private profiles/{uid}/saved
-let conversations = [];
+/* ---------- Live Supabase Collections ---------- */
+let communityPosts = [];          // normalized posts with likedBy[] array
+let directoryProfiles = [];       // normalized public profiles
+let allFollows = [];              // [{ followerUid, targetUid, createdAt }]
+let likesByPost = new Map();      // postId -> string[] uids
+let savedPostIds = new Set();     // private saved post IDs for currentUser
+let conversations = [];           // private conversations for currentUser
 let commentCountCache = new Map();
 
 let postsLoaded = false;
 let profilesLoaded = false;
 let postsErrorMsg = '';
 let profilesErrorMsg = '';
-let followsErrorMsg = '';
 let dmErrorMsg = '';
 
-let unsubOwnProfile = null;
-let unsubOwnSaved = null;
-let unsubOwnFollowing = null;
-let unsubOwnFollowers = null;
-let unsubViewedFollowers = null;
-let unsubViewedFollowing = null;
-let unsubConversations = null;
-let unsubConvDoc = null;
-let unsubThread = null;
-let unsubComments = null;
+let realtimeChannel = null;
+let activeCommentsChannel = null;
+let convPollTimer = null;
+let threadPollTimer = null;
+let refreshPublicTimer = null;
 
 /* ---------- Navigation & UI State ---------- */
 let activeTab = 'feed';
@@ -232,6 +217,82 @@ const confirmDeleteDialog = document.getElementById('confirm-delete-dialog');
 const toastEl = document.getElementById('toast');
 let toastTimer = null;
 
+/* ---------- Verified Edge Function API Helper ---------- */
+async function callApi(payload) {
+  if (!currentUser) throw new Error('Sign in with Google first.');
+  const idToken = await currentUser.getIdToken();
+  const res = await fetch(API_URL, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${idToken}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+
+async function uploadPostBinary(fileBlob, caption) {
+  if (!currentUser) throw new Error('Sign in with Google first.');
+  const idToken = await currentUser.getIdToken();
+  const form = new FormData();
+  form.append('file', fileBlob, 'photo.jpg');
+  form.append('caption', caption);
+  const res = await fetch(API_URL, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${idToken}`
+    },
+    body: form
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Upload failed (${res.status})`);
+  return data;
+}
+
+/* ---------- Row Normalizers ---------- */
+function mapProfileRow(row) {
+  return {
+    uid: row.uid,
+    displayName: row.display_name || 'Member',
+    handle: row.handle || '@member',
+    photoURL: row.photo_url || '',
+    bio: typeof row.bio === 'string' ? row.bio : '',
+    postCount: Number(row.post_count || 0),
+    certifiedMinstagrammer: Boolean(row.certified_minstagrammer),
+    celebrityCount: Number(row.celebrity_count || 0),
+    mintVerified: Boolean(row.mint_verified),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+function mapPostRow(row) {
+  return {
+    id: row.id,
+    uid: row.uid,
+    imagePath: row.image_path || '',
+    imageData: row.image_url || '',
+    caption: row.caption || '',
+    isCertifiedPost: Boolean(row.is_certified_post),
+    verified: Boolean(row.verified),
+    createdAt: row.created_at,
+    likedBy: likesByPost.get(row.id) || []
+  };
+}
+
+function mapConvRow(row) {
+  return {
+    id: row.id,
+    participants: [row.participant_a, row.participant_b],
+    lastMessage: row.last_message || '',
+    lastSenderUid: row.last_sender_uid || '',
+    updatedAt: row.updated_at
+  };
+}
+
 /* ---------- Core Helpers ---------- */
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -249,9 +310,11 @@ function showToast(msg, duration = 3000) {
 }
 
 function toMillis(ts) {
-  if (ts && typeof ts.toMillis === 'function') return ts.toMillis();
+  if (!ts) return 0;
   if (typeof ts === 'number') return ts;
-  return 0;
+  if (ts instanceof Date) return ts.getTime();
+  const parsed = Date.parse(String(ts));
+  return Number.isFinite(parsed) ? parsed : 0;
 }
 
 function formatRelativeTime(ts) {
@@ -270,21 +333,21 @@ function formatMessageTime(ts) {
   if (!ms) return '';
   const date = new Date(ms);
   const now = new Date();
-  const sameDay = date.toDateString() === now.toDateString();
-  if (sameDay) return date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  if (date.toDateString() === now.toDateString()) {
+    return date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  }
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' ' +
     date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 }
 
 function isValidHttpsUrl(url) {
-  return typeof url === 'string' && /^https:\/\/[^\s<>"]+$/i.test(url) && url.length <= 500;
+  return typeof url === 'string' && /^https:\/\/[^\s<>"]+$/i.test(url) && url.length <= 600;
 }
 
 function normalizeHandle(raw, fallback = 'member') {
   const stripped = String(raw || '').trim().replace(/@+/g, '').replace(/[^a-zA-Z0-9._-]/g, '_');
-  const cleaned = stripped.slice(0, 48);
   const safeFallback = String(fallback || 'member').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 48) || 'member';
-  return '@' + (cleaned.length >= 1 ? cleaned : safeFallback);
+  return '@' + (stripped.length >= 1 ? stripped : safeFallback).slice(0, 48);
 }
 
 function isStrictValidHandle(handle) {
@@ -292,15 +355,6 @@ function isStrictValidHandle(handle) {
     handle.length >= 2 &&
     handle.length <= 50 &&
     /^@?[a-zA-Z0-9._-]+$/.test(handle);
-}
-
-function sanitizeMeta(rawMeta = {}) {
-  const rawName = String(rawMeta.displayName || '').trim();
-  const displayName = (rawName || 'Member').slice(0, 80);
-  const handle = normalizeHandle(rawMeta.handle || 'member');
-  const rawUrl = String(rawMeta.photoURL || '').trim();
-  const photoURL = isValidHttpsUrl(rawUrl) ? rawUrl : '';
-  return { displayName, handle, photoURL };
 }
 
 function getOwnProfile() {
@@ -348,10 +402,6 @@ function getConvId(uidA, uidB) {
   return [uidA, uidB].sort().join('__');
 }
 
-function getFollowDocId(followerUid, targetUid) {
-  return `${followerUid}__${targetUid}`;
-}
-
 function getSeenConvsForUser(uid) {
   if (!uid) return {};
   const map = uiState.seenConvsByUid[uid];
@@ -375,8 +425,7 @@ function isConvUnread(conv) {
   if (conv.lastSenderUid === currentUser.uid) return false;
   const updatedMs = toMillis(conv.updatedAt);
   if (!updatedMs) return false;
-  const seenMap = getSeenConvsForUser(currentUser.uid);
-  return updatedMs > Number(seenMap[conv.id] || 0);
+  return updatedMs > Number(getSeenConvsForUser(currentUser.uid)[conv.id] || 0);
 }
 
 function getPostUrl(postId) {
@@ -412,12 +461,9 @@ async function copyOrShareLink(title, text, url) {
   showToast(url, 4500);
 }
 
-function ruleErrorToast(featureName, err) {
-  const code = err && err.code ? err.code : '';
-  if (code === 'permission-denied') {
-    return `Publish the updated firestore.rules in Firebase Console to enable ${featureName}.`;
-  }
-  return `Could not complete ${featureName} (${code || 'network error'}).`;
+function friendlyError(featureName, err) {
+  const msg = err && err.message ? err.message : '';
+  return msg || `Could not complete ${featureName}.`;
 }
 
 /* ---------- UI Primitives ---------- */
@@ -523,7 +569,7 @@ document.querySelectorAll('[data-close-dialog]').forEach((btn) => {
   });
 });
 
-/* ---------- Profile Lookup ---------- */
+/* ---------- Profile & Follow Lookup ---------- */
 function findUserProfileData(uid, fallback = {}) {
   if (!uid) return { uid: '', displayName: 'Member', handle: '@member', photoURL: '', bio: '', certifiedMinstagrammer: false, mintVerified: false, celebrityCount: 0, postCount: 0 };
   if (currentUser && uid === currentUser.uid) {
@@ -541,54 +587,31 @@ function findUserProfileData(uid, fallback = {}) {
     };
   }
   const fromDir = directoryProfiles.find((p) => p.uid === uid);
-  if (fromDir) {
-    return {
-      uid,
-      displayName: fromDir.displayName || fallback.displayName || 'Member',
-      handle: fromDir.handle || fallback.handle || '@member',
-      photoURL: fromDir.photoURL || fallback.photoURL || '',
-      bio: typeof fromDir.bio === 'string' ? fromDir.bio : '',
-      certifiedMinstagrammer: Boolean(fromDir.certifiedMinstagrammer),
-      mintVerified: Boolean(fromDir.mintVerified),
-      celebrityCount: Number(fromDir.celebrityCount || 0),
-      postCount: Number(fromDir.postCount || 0)
-    };
-  }
-  const fromPosts = communityPosts.find((p) => p.uid === uid);
+  if (fromDir) return fromDir;
   return {
     uid,
-    displayName: fallback.displayName || (fromPosts && fromPosts.authorName) || 'Member',
-    handle: fallback.handle || (fromPosts && fromPosts.authorHandle) || '@member',
-    photoURL: fallback.photoURL || (fromPosts && fromPosts.authorAvatar) || '',
+    displayName: fallback.displayName || 'Member',
+    handle: fallback.handle || '@member',
+    photoURL: fallback.photoURL || '',
     bio: '',
-    certifiedMinstagrammer: Boolean(fromPosts && fromPosts.isCertifiedPost),
-    mintVerified: Boolean(fromPosts && fromPosts.verified),
-    celebrityCount: fromPosts && fromPosts.verified ? 100 : 0,
+    certifiedMinstagrammer: false,
+    mintVerified: false,
+    celebrityCount: 0,
     postCount: communityPosts.filter((p) => p.uid === uid).length
   };
 }
 
-/* ---------- Follow Graph Helpers ---------- */
 function isFollowingUser(targetUid) {
   if (!currentUser || !targetUid || targetUid === currentUser.uid) return false;
-  if (ownFollowingEdges.some((f) => f.targetUid === targetUid)) return true;
-  return globalFollows.some((f) => f.followerUid === currentUser.uid && f.targetUid === targetUid);
+  return allFollows.some((f) => f.followerUid === currentUser.uid && f.targetUid === targetUid);
 }
 
 function getFollowerUidsFor(uid) {
   if (!uid) return [];
-  let edges = [];
-  if (currentUser && uid === currentUser.uid) {
-    edges = ownFollowerEdges;
-  } else if (viewedEdgesUid === uid) {
-    edges = viewedFollowersEdges;
-  } else {
-    edges = globalFollows.filter((f) => f.targetUid === uid);
-  }
   const seen = new Set();
   const list = [];
-  edges.forEach((f) => {
-    if (f && f.followerUid && !seen.has(f.followerUid)) {
+  allFollows.forEach((f) => {
+    if (f.targetUid === uid && !seen.has(f.followerUid)) {
       seen.add(f.followerUid);
       list.push(f.followerUid);
     }
@@ -598,18 +621,10 @@ function getFollowerUidsFor(uid) {
 
 function getFollowingUidsFor(uid) {
   if (!uid) return [];
-  let edges = [];
-  if (currentUser && uid === currentUser.uid) {
-    edges = ownFollowingEdges;
-  } else if (viewedEdgesUid === uid) {
-    edges = viewedFollowingEdges;
-  } else {
-    edges = globalFollows.filter((f) => f.followerUid === uid);
-  }
   const seen = new Set();
   const list = [];
-  edges.forEach((f) => {
-    if (f && f.targetUid && !seen.has(f.targetUid)) {
+  allFollows.forEach((f) => {
+    if (f.followerUid === uid && !seen.has(f.targetUid)) {
       seen.add(f.targetUid);
       list.push(f.targetUid);
     }
@@ -624,42 +639,176 @@ function getFollowCounts(uid) {
   };
 }
 
-function subscribeViewedProfileEdges(uid) {
-  if (unsubViewedFollowers) { unsubViewedFollowers(); unsubViewedFollowers = null; }
-  if (unsubViewedFollowing) { unsubViewedFollowing(); unsubViewedFollowing = null; }
-  viewedFollowersEdges = [];
-  viewedFollowingEdges = [];
-  viewedEdgesUid = '';
-
-  if (!db || !uid || (currentUser && uid === currentUser.uid)) return;
-  viewedEdgesUid = uid;
+/* ---------- Data Loading (Supabase Public Tables + Verified Private API) ---------- */
+async function loadPublicData() {
+  if (!supabase) {
+    postsLoaded = true;
+    profilesLoaded = true;
+    postsErrorMsg = 'supabase-init-failed';
+    renderPosts();
+    return;
+  }
 
   try {
-    unsubViewedFollowers = onSnapshot(
-      query(collection(db, 'follows'), where('targetUid', '==', uid)),
-      (snapshot) => {
-        if (viewedEdgesUid !== uid) return;
-        viewedFollowersEdges = snapshot.docs.map((d) => d.data());
-        if (activeTab === 'profile') renderProfile();
-      },
-      (err) => {
-        followsErrorMsg = err && err.code ? err.code : 'follows-error';
+    const [profilesRes, postsRes, likesRes, followsRes] = await Promise.all([
+      supabase.from('profiles').select('*').limit(200),
+      supabase.from('posts').select('*').order('created_at', { ascending: false }).limit(100),
+      supabase.from('post_likes').select('post_id, uid').limit(5000),
+      supabase.from('follows').select('follower_uid, target_uid, created_at').limit(5000)
+    ]);
+
+    if (profilesRes.error) {
+      profilesErrorMsg = profilesRes.error.message;
+    } else {
+      profilesErrorMsg = '';
+      directoryProfiles = (profilesRes.data || []).map(mapProfileRow);
+      if (currentUser) {
+        const mine = directoryProfiles.find((p) => p.uid === currentUser.uid);
+        if (mine) applyOwnProfileFromServer(mine);
       }
-    );
-    unsubViewedFollowing = onSnapshot(
-      query(collection(db, 'follows'), where('followerUid', '==', uid)),
-      (snapshot) => {
-        if (viewedEdgesUid !== uid) return;
-        viewedFollowingEdges = snapshot.docs.map((d) => d.data());
-        if (activeTab === 'profile') renderProfile();
-      },
-      (err) => {
-        followsErrorMsg = err && err.code ? err.code : 'follows-error';
-      }
-    );
+    }
+    profilesLoaded = true;
+
+    const nextLikes = new Map();
+    if (!likesRes.error && Array.isArray(likesRes.data)) {
+      likesRes.data.forEach((row) => {
+        if (!nextLikes.has(row.post_id)) nextLikes.set(row.post_id, []);
+        nextLikes.get(row.post_id).push(row.uid);
+      });
+    }
+    likesByPost = nextLikes;
+
+    if (postsRes.error) {
+      postsErrorMsg = postsRes.error.message;
+    } else {
+      postsErrorMsg = '';
+      communityPosts = (postsRes.data || []).map(mapPostRow);
+    }
+    postsLoaded = true;
+
+    if (!followsRes.error && Array.isArray(followsRes.data)) {
+      allFollows = followsRes.data.map((r) => ({
+        followerUid: r.follower_uid,
+        targetUid: r.target_uid,
+        createdAt: r.created_at
+      }));
+    }
+
+    renderStories();
+    renderPosts();
+    renderExplore();
+    renderProfile();
+    if (activeTab === 'messages' && !activePeer) renderMessagesInbox();
+    if (activePeer) refreshActiveThreadHeader();
+    updateNotificationIndicators();
+    handleDeepLinks();
+  } catch (err) {
+    postsLoaded = true;
+    profilesLoaded = true;
+    postsErrorMsg = err && err.message ? err.message : 'network-error';
+    renderPosts();
+  }
+}
+
+function schedulePublicRefresh() {
+  clearTimeout(refreshPublicTimer);
+  refreshPublicTimer = setTimeout(() => { loadPublicData(); }, 180);
+}
+
+function subscribePublicRealtime() {
+  if (!supabase || realtimeChannel) return;
+  try {
+    realtimeChannel = supabase
+      .channel('minstagram-public')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'posts' }, schedulePublicRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, schedulePublicRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'post_likes' }, schedulePublicRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'follows' }, schedulePublicRefresh)
+      .subscribe();
   } catch (err) {}
 }
 
+function applyOwnProfileFromServer(profile) {
+  if (!currentUser || !profile) return;
+  ownProfileData = profile;
+  badgeState = {
+    totalPostsCount: Math.max(badgeState.totalPostsCount, Number(profile.postCount || 0)),
+    certifiedMinstagrammer: Boolean(badgeState.certifiedMinstagrammer || profile.certifiedMinstagrammer),
+    celebrityCount: Math.max(badgeState.celebrityCount, Number(profile.celebrityCount || 0)),
+    mintVerified: Boolean(badgeState.mintVerified || profile.mintVerified)
+  };
+  saveBadgeCache(currentUser.uid, badgeState);
+  updateVerifyUI();
+}
+
+async function syncUserProfileToSupabase(overrides = null) {
+  if (!currentUser) return null;
+  const payload = { action: 'sync_profile' };
+  if (overrides) {
+    if (overrides.displayName !== undefined) payload.displayName = overrides.displayName;
+    if (overrides.handle !== undefined) payload.handle = overrides.handle;
+    if (overrides.bio !== undefined) payload.bio = overrides.bio;
+    if (overrides.photoURL !== undefined) payload.photoURL = overrides.photoURL;
+    if (overrides.celebrityCount !== undefined) payload.celebrityCount = overrides.celebrityCount;
+    if (overrides.mintVerified !== undefined) payload.mintVerified = overrides.mintVerified;
+  } else {
+    payload.celebrityCount = badgeState.celebrityCount;
+    payload.mintVerified = badgeState.mintVerified;
+  }
+  const res = await callApi(payload);
+  if (res && res.profile) {
+    const normalized = mapProfileRow(res.profile);
+    applyOwnProfileFromServer(normalized);
+    const idx = directoryProfiles.findIndex((p) => p.uid === normalized.uid);
+    if (idx >= 0) directoryProfiles[idx] = normalized;
+    else directoryProfiles.unshift(normalized);
+    return normalized;
+  }
+  return null;
+}
+
+async function loadPrivateSaved() {
+  if (!currentUser) { savedPostIds = new Set(); return; }
+  try {
+    const res = await callApi({ action: 'list_saved' });
+    savedPostIds = new Set(Array.isArray(res.postIds) ? res.postIds : []);
+    renderPosts();
+    renderProfile();
+  } catch (err) {}
+}
+
+async function loadPrivateConversations() {
+  if (!currentUser) { conversations = []; return; }
+  try {
+    const res = await callApi({ action: 'list_conversations' });
+    dmErrorMsg = '';
+    conversations = Array.isArray(res.conversations) ? res.conversations.map(mapConvRow) : [];
+    updateNotificationIndicators();
+    if (activeTab === 'messages' && !activePeer) renderMessagesInbox();
+  } catch (err) {
+    dmErrorMsg = friendlyError('direct messages', err);
+    if (activeTab === 'messages' && !activePeer) renderMessagesInbox();
+  }
+}
+
+function stopPrivatePolling() {
+  if (convPollTimer) { clearInterval(convPollTimer); convPollTimer = null; }
+  stopThreadPolling();
+}
+
+function stopThreadPolling() {
+  if (threadPollTimer) { clearInterval(threadPollTimer); threadPollTimer = null; }
+}
+
+function startPrivatePolling() {
+  stopPrivatePolling();
+  if (!currentUser) return;
+  convPollTimer = setInterval(() => {
+    if (currentUser && document.visibilityState === 'visible') loadPrivateConversations();
+  }, 8000);
+}
+
+/* ---------- Follow / Unfollow ---------- */
 async function toggleFollow(targetUid, displayLabel) {
   if (!targetUid) return;
   if (!currentUser) {
@@ -668,10 +817,9 @@ async function toggleFollow(targetUid, displayLabel) {
     openAuthPrompt(`Sign in with Google to follow ${displayLabel || p.handle || p.displayName}.`);
     return;
   }
-  if (targetUid === currentUser.uid || !db) return;
+  if (targetUid === currentUser.uid) return;
   if (inFlightFollows.has(targetUid)) return;
 
-  const followRef = doc(db, 'follows', getFollowDocId(currentUser.uid, targetUid));
   const already = isFollowingUser(targetUid);
   const label = displayLabel || findUserProfileData(targetUid).handle || 'user';
 
@@ -681,19 +829,16 @@ async function toggleFollow(targetUid, displayLabel) {
   if (activeTab === 'profile') renderProfile();
 
   try {
+    await callApi({ action: 'toggle_follow', targetUid, follow: !already });
     if (already) {
-      await deleteDoc(followRef);
+      allFollows = allFollows.filter((f) => !(f.followerUid === currentUser.uid && f.targetUid === targetUid));
       showToast(`Unfollowed ${label}`);
     } else {
-      await setDoc(followRef, {
-        followerUid: currentUser.uid,
-        targetUid,
-        createdAt: serverTimestamp()
-      });
+      allFollows.push({ followerUid: currentUser.uid, targetUid, createdAt: new Date().toISOString() });
       showToast(`Following ${label}`);
     }
   } catch (err) {
-    showToast(ruleErrorToast('Follow', err));
+    showToast(friendlyError('Follow', err));
   } finally {
     inFlightFollows.delete(targetUid);
     renderPosts();
@@ -704,10 +849,8 @@ async function toggleFollow(targetUid, displayLabel) {
 
 function openFollowListModal(mode, targetUid) {
   if (!targetUid) return;
-  const title = mode === 'followers' ? 'Followers' : 'Following';
-  document.getElementById('info-dialog-title').textContent = title;
+  document.getElementById('info-dialog-title').textContent = mode === 'followers' ? 'Followers' : 'Following';
   const body = document.getElementById('info-dialog-body');
-  body.textContent = '';
 
   const renderFollowRows = () => {
     body.textContent = '';
@@ -716,7 +859,6 @@ function openFollowListModal(mode, targetUid) {
       body.appendChild(el('p', 'muted-small', mode === 'followers' ? 'No followers yet.' : 'Not following anyone yet.'));
       return;
     }
-
     uids.forEach((uid) => {
       const u = findUserProfileData(uid);
       const wrap = el('div', 'account-row-wrap');
@@ -789,20 +931,16 @@ function switchTab(target, opts = {}) {
 
   if (target === 'profile' && !opts.keepViewedProfile) {
     viewedProfileUid = null;
-    subscribeViewedProfileEdges('');
     activeProfileSubTab = 'posts';
     renderProfile();
   }
   if (target === 'messages' && !opts.keepThread) {
     closeThread();
+    if (currentUser) loadPrivateConversations();
     renderMessagesInbox();
   }
-  if (target === 'explore') {
-    renderExplore();
-  }
-  if (target === 'feed') {
-    renderPosts();
-  }
+  if (target === 'explore') renderExplore();
+  if (target === 'feed') renderPosts();
 
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
@@ -833,13 +971,7 @@ document.querySelectorAll('[data-feed-filter]').forEach((btn) => {
 function openUserProfile(uid) {
   if (!uid) return;
   if (activeTab !== 'profile') lastTabBeforeProfile = activeTab;
-  if (currentUser && uid === currentUser.uid) {
-    viewedProfileUid = null;
-    subscribeViewedProfileEdges('');
-  } else {
-    viewedProfileUid = uid;
-    subscribeViewedProfileEdges(uid);
-  }
+  viewedProfileUid = currentUser && uid === currentUser.uid ? null : uid;
   activeProfileSubTab = 'posts';
   renderProfile();
   switchTab('profile', { keepViewedProfile: true });
@@ -847,7 +979,6 @@ function openUserProfile(uid) {
 
 document.getElementById('profile-back-btn').addEventListener('click', () => {
   viewedProfileUid = null;
-  subscribeViewedProfileEdges('');
   switchTab(lastTabBeforeProfile || 'feed', { keepViewedProfile: false });
 });
 
@@ -949,215 +1080,6 @@ function playFanfare() {
   } catch (err) {}
 }
 
-/* ---------- Firestore Sync & Subscriptions ---------- */
-async function syncUserProfileToFirestore(overrides = null) {
-  if (!db || !currentUser) return false;
-  const p = getOwnProfile();
-  const displayName = String(overrides && overrides.displayName !== undefined ? overrides.displayName : p.displayName).trim().slice(0, 80);
-  const handle = normalizeHandle(overrides && overrides.handle !== undefined ? overrides.handle : p.handle);
-  const bioRaw = overrides && overrides.bio !== undefined ? overrides.bio : p.bio;
-  const bio = typeof bioRaw === 'string' ? bioRaw.trim().slice(0, 160) : '';
-  const photoURL = isValidHttpsUrl(p.photoURL) ? p.photoURL : '';
-
-  const payload = {
-    displayName: displayName || 'Member',
-    handle: handle.slice(0, 50),
-    photoURL: photoURL.slice(0, 500),
-    postCount: Math.max(0, Math.min(10000, Math.floor(badgeState.totalPostsCount))),
-    certifiedMinstagrammer: Boolean(badgeState.certifiedMinstagrammer),
-    celebrityCount: Math.max(0, Math.min(100, Math.floor(badgeState.celebrityCount))),
-    mintVerified: Boolean(badgeState.mintVerified),
-    updatedAt: serverTimestamp()
-  };
-
-  if (bio || (overrides && overrides.bio !== undefined) || (ownProfileData && 'bio' in ownProfileData)) {
-    payload.bio = bio;
-  }
-
-  await setDoc(doc(db, 'profiles', currentUser.uid), payload);
-  ownProfileData = { ...payload, updatedAt: Date.now() };
-  return true;
-}
-
-function clearUserSubscriptions() {
-  if (unsubOwnProfile) { unsubOwnProfile(); unsubOwnProfile = null; }
-  if (unsubOwnSaved) { unsubOwnSaved(); unsubOwnSaved = null; }
-  if (unsubOwnFollowing) { unsubOwnFollowing(); unsubOwnFollowing = null; }
-  if (unsubOwnFollowers) { unsubOwnFollowers(); unsubOwnFollowers = null; }
-  if (unsubConversations) { unsubConversations(); unsubConversations = null; }
-  ownProfileData = null;
-  ownFollowingEdges = [];
-  ownFollowerEdges = [];
-  savedPostIds = new Set();
-  conversations = [];
-  dmErrorMsg = '';
-}
-
-function subscribeUserScopedData(uid) {
-  clearUserSubscriptions();
-  if (!db || !uid) return;
-
-  // Live own profile
-  unsubOwnProfile = onSnapshot(
-    doc(db, 'profiles', uid),
-    async (snap) => {
-      if (!currentUser || currentUser.uid !== uid) return;
-      if (snap.exists()) {
-        const data = snap.data();
-        ownProfileData = data;
-        badgeState = {
-          totalPostsCount: Math.max(badgeState.totalPostsCount, Number(data.postCount || 0)),
-          certifiedMinstagrammer: Boolean(badgeState.certifiedMinstagrammer || data.certifiedMinstagrammer),
-          celebrityCount: Math.max(badgeState.celebrityCount, Number(data.celebrityCount || 0)),
-          mintVerified: Boolean(badgeState.mintVerified || data.mintVerified)
-        };
-        saveBadgeCache(uid, badgeState);
-        renderStories();
-        renderProfile();
-        updateVerifyUI();
-        updateNotificationIndicators();
-      } else {
-        try {
-          await syncUserProfileToFirestore();
-        } catch (err) {}
-      }
-    },
-    () => {}
-  );
-
-  // Live private saved posts
-  unsubOwnSaved = onSnapshot(
-    collection(db, 'profiles', uid, 'saved'),
-    (snapshot) => {
-      if (!currentUser || currentUser.uid !== uid) return;
-      savedPostIds = new Set(snapshot.docs.map((d) => d.id));
-      renderPosts();
-      renderProfile();
-    },
-    () => {}
-  );
-
-  // Exact own following edges
-  unsubOwnFollowing = onSnapshot(
-    query(collection(db, 'follows'), where('followerUid', '==', uid)),
-    (snapshot) => {
-      if (!currentUser || currentUser.uid !== uid) return;
-      followsErrorMsg = '';
-      ownFollowingEdges = snapshot.docs.map((d) => d.data());
-      renderPosts();
-      if (activeTab === 'explore') renderExplore();
-      if (activeTab === 'profile') renderProfile();
-    },
-    (err) => {
-      followsErrorMsg = err && err.code ? err.code : 'follows-unavailable';
-    }
-  );
-
-  // Exact own follower edges
-  unsubOwnFollowers = onSnapshot(
-    query(collection(db, 'follows'), where('targetUid', '==', uid)),
-    (snapshot) => {
-      if (!currentUser || currentUser.uid !== uid) return;
-      ownFollowerEdges = snapshot.docs.map((d) => d.data());
-      if (activeTab === 'profile') renderProfile();
-      updateNotificationIndicators();
-    },
-    (err) => {
-      followsErrorMsg = err && err.code ? err.code : 'follows-unavailable';
-    }
-  );
-
-  // Live conversations
-  unsubConversations = onSnapshot(
-    query(
-      collection(db, 'conversations'),
-      where('participants', 'array-contains', uid)
-    ),
-    (snapshot) => {
-      if (!currentUser || currentUser.uid !== uid) return;
-      dmErrorMsg = '';
-      conversations = snapshot.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
-        .sort((a, b) => toMillis(b.updatedAt) - toMillis(a.updatedAt));
-      updateNotificationIndicators();
-      if (activeTab === 'messages' && !activePeer) renderMessagesInbox();
-    },
-    (err) => {
-      dmErrorMsg = err && err.code ? err.code : 'dm-unavailable';
-      if (activeTab === 'messages' && !activePeer) renderMessagesInbox();
-    }
-  );
-}
-
-function subscribePublicData() {
-  if (!db) {
-    postsLoaded = true;
-    profilesLoaded = true;
-    postsErrorMsg = 'firebase-init-failed';
-    renderPosts();
-    return;
-  }
-
-  try {
-    onSnapshot(
-      query(collection(db, 'posts'), orderBy('createdAt', 'desc'), limit(50)),
-      (snapshot) => {
-        postsLoaded = true;
-        postsErrorMsg = '';
-        communityPosts = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-        renderStories();
-        renderPosts();
-        renderExplore();
-        updateNotificationIndicators();
-        handleDeepLinks();
-      },
-      (err) => {
-        postsLoaded = true;
-        postsErrorMsg = err && err.code ? err.code : 'firestore-unavailable';
-        renderPosts();
-      }
-    );
-
-    onSnapshot(
-      query(collection(db, 'profiles'), limit(100)),
-      (snapshot) => {
-        profilesLoaded = true;
-        profilesErrorMsg = '';
-        directoryProfiles = snapshot.docs.map((d) => ({ uid: d.id, ...d.data() }));
-        renderStories();
-        if (activeTab === 'explore') renderExplore();
-        if (activeTab === 'messages' && !activePeer) renderMessagesInbox();
-        if (activePeer) refreshActiveThreadHeader();
-        if (activeTab === 'profile') renderProfile();
-        updateNotificationIndicators();
-        handleDeepLinks();
-      },
-      (err) => {
-        profilesLoaded = true;
-        profilesErrorMsg = err && err.code ? err.code : 'profiles-unavailable';
-        if (activeTab === 'explore') renderExplore();
-      }
-    );
-
-    onSnapshot(
-      query(collection(db, 'follows'), limit(500)),
-      (snapshot) => {
-        followsErrorMsg = '';
-        globalFollows = snapshot.docs.map((d) => d.data());
-        if (activeTab === 'profile') renderProfile();
-        if (activeTab === 'explore') renderExplore();
-      },
-      (err) => {
-        followsErrorMsg = err && err.code ? err.code : 'follows-unavailable';
-      }
-    );
-  } catch (err) {
-    postsLoaded = true;
-    profilesLoaded = true;
-    renderPosts();
-  }
-}
-
 /* ---------- Deep Links (?u=uid, ?post=postId) ---------- */
 function handleDeepLinks() {
   if (deepLinkHandled) return;
@@ -1199,19 +1121,13 @@ function renderStories() {
   selfBtn.addEventListener('click', requireSignInThenCreate);
   storiesStrip.appendChild(selfBtn);
 
-  // Group real posts by author UID (most recent poster first)
   const seenUids = new Set();
   const realStoryAuthors = [];
   communityPosts.forEach((post) => {
     if (!post.uid || seenUids.has(post.uid)) return;
     seenUids.add(post.uid);
     const authorPosts = communityPosts.filter((p) => p.uid === post.uid).slice(0, 5);
-    const profile = findUserProfileData(post.uid, {
-      displayName: post.authorName,
-      handle: post.authorHandle,
-      photoURL: post.authorAvatar
-    });
-    realStoryAuthors.push({ profile, posts: authorPosts });
+    realStoryAuthors.push({ profile: findUserProfileData(post.uid), posts: authorPosts });
   });
 
   realStoryAuthors.slice(0, 20).forEach((entry) => {
@@ -1329,25 +1245,30 @@ function makeActionIcon(pathType) {
   return svg;
 }
 
-/* ---------- Post Actions (Like, Save, Share, Edit Caption, Delete) ---------- */
+/* ---------- Post Actions (Like, Save, Share) ---------- */
 async function togglePostLike(post, forceLike = false) {
   if (!post || !post.id) return;
   if (!currentUser) {
     openAuthPrompt('Sign in with Google to like photos.');
     return;
   }
-  if (!db || inFlightLikes.has(post.id)) return;
-  const likedBy = Array.isArray(post.likedBy) ? post.likedBy : [];
+  if (inFlightLikes.has(post.id)) return;
+  const likedBy = likesByPost.get(post.id) || [];
   const isLiked = likedBy.includes(currentUser.uid);
   if (forceLike && isLiked) return;
 
   inFlightLikes.add(post.id);
+  const nextLike = !isLiked;
   try {
-    await updateDoc(doc(db, 'posts', post.id), {
-      likedBy: isLiked ? arrayRemove(currentUser.uid) : arrayUnion(currentUser.uid)
-    });
+    await callApi({ action: 'toggle_like', postId: post.id, like: nextLike });
+    const updated = nextLike
+      ? [...likedBy, currentUser.uid]
+      : likedBy.filter((u) => u !== currentUser.uid);
+    likesByPost.set(post.id, updated);
+    post.likedBy = updated;
+    renderPosts();
   } catch (err) {
-    showToast(ruleErrorToast('Likes', err));
+    showToast(friendlyError('Likes', err));
   } finally {
     inFlightLikes.delete(post.id);
   }
@@ -1360,24 +1281,23 @@ async function togglePostSave(postId) {
     openAuthPrompt('Sign in with Google to save photos privately to your account.');
     return;
   }
-  if (!db || inFlightSaves.has(postId)) return;
+  if (inFlightSaves.has(postId)) return;
 
   const isSaved = savedPostIds.has(postId);
-  const saveRef = doc(db, 'profiles', currentUser.uid, 'saved', postId);
   inFlightSaves.add(postId);
   try {
+    await callApi({ action: 'toggle_save', postId, save: !isSaved });
     if (isSaved) {
-      await deleteDoc(saveRef);
+      savedPostIds.delete(postId);
       showToast('Removed from saved.');
     } else {
-      await setDoc(saveRef, {
-        postId,
-        savedAt: serverTimestamp()
-      });
+      savedPostIds.add(postId);
       showToast('Saved privately to your profile.');
     }
+    renderPosts();
+    renderProfile();
   } catch (err) {
-    showToast(ruleErrorToast('Saved posts', err));
+    showToast(friendlyError('Saved posts', err));
   } finally {
     inFlightSaves.delete(postId);
   }
@@ -1386,6 +1306,7 @@ async function togglePostSave(postId) {
 function openSharePostDialog(post) {
   if (!post) return;
   const postUrl = getPostUrl(post.id);
+  const author = findUserProfileData(post.uid);
   document.getElementById('info-dialog-title').textContent = 'Share post';
   const body = document.getElementById('info-dialog-body');
   body.textContent = '';
@@ -1394,7 +1315,7 @@ function openSharePostDialog(post) {
   copyBtn.type = 'button';
   copyBtn.addEventListener('click', () => {
     copyOrShareLink(
-      `Photo by ${post.authorHandle || 'member'} on Minstagram`,
+      `Photo by ${author.handle} on Minstagram`,
       post.caption || 'View on Minstagram',
       postUrl
     );
@@ -1420,13 +1341,12 @@ function openSharePostDialog(post) {
         row.appendChild(el('span', 'account-row-tag', 'Send'));
         row.addEventListener('click', async () => {
           closeDialog(infoDialog);
-          const peer = findUserProfileData(person.uid, person);
           const snippet = post.caption ? `Shared a photo: "${post.caption.slice(0, 80)}"\n${postUrl}` : `Shared a photo:\n${postUrl}`;
           try {
-            await sendDmText(peer, snippet);
-            startDirectMessage(peer);
+            await sendDmText(person, snippet);
+            startDirectMessage(person);
           } catch (err) {
-            showToast(ruleErrorToast('direct messages', err));
+            showToast(friendlyError('direct messages', err));
           }
         });
         body.appendChild(row);
@@ -1439,18 +1359,14 @@ function openSharePostDialog(post) {
   openDialog(infoDialog);
 }
 
-/* ---------- Build Post Card (100% Real Firestore Post) ---------- */
+/* ---------- Build Post Card ---------- */
 function buildPostElement(post, feedPosition) {
   const article = el('article', 'post-card');
   article.dataset.postIndex = String(feedPosition);
 
-  const authorProfile = findUserProfileData(post.uid, {
-    displayName: post.authorName,
-    handle: post.authorHandle,
-    photoURL: post.authorAvatar
-  });
+  const authorProfile = findUserProfileData(post.uid);
   const isOwnPost = Boolean(currentUser && post.uid === currentUser.uid);
-  const handleText = String(authorProfile.handle || post.authorHandle || 'member').replace(/^@/, '');
+  const handleText = String(authorProfile.handle || 'member').replace(/^@/, '');
 
   const openAuthor = () => openUserProfile(post.uid);
 
@@ -1503,13 +1419,13 @@ function buildPostElement(post, feedPosition) {
   img.src = post.imageData;
   img.alt = post.caption || `Photo by ${handleText}`;
   img.loading = feedPosition <= 2 ? 'eager' : 'lazy';
+  img.decoding = 'async';
   mediaWrap.appendChild(img);
 
   if (post.isCertifiedPost) {
     mediaWrap.appendChild(el('span', 'cert-badge post-stamp', '✦ Certified'));
   }
 
-  // Double-tap to like with heart burst
   let lastTapMs = 0;
   mediaWrap.addEventListener('pointerup', () => {
     const now = Date.now();
@@ -1527,7 +1443,7 @@ function buildPostElement(post, feedPosition) {
 
   article.appendChild(mediaWrap);
 
-  const likedBy = Array.isArray(post.likedBy) ? post.likedBy : [];
+  const likedBy = likesByPost.get(post.id) || [];
   const isLiked = Boolean(currentUser && likedBy.includes(currentUser.uid));
   const isSaved = savedPostIds.has(post.id);
 
@@ -1597,7 +1513,7 @@ function buildPostElement(post, feedPosition) {
   return article;
 }
 
-/* ---------- Scroll Observers (10-Photo Check-In Only On Real Feed) ---------- */
+/* ---------- Scroll Observers ---------- */
 let postObserver = null;
 let lockObserver = null;
 
@@ -1651,7 +1567,7 @@ function renderPosts() {
     feedStatusBox.hidden = false;
     feedEndNote.hidden = true;
     feedStatusBox.appendChild(el('h3', '', 'Loading feed…'));
-    feedStatusBox.appendChild(el('p', '', 'Fetching real photos from Minstagram.'));
+    feedStatusBox.appendChild(el('p', '', 'Fetching real photos from Supabase.'));
     setupObservers();
     updateHud();
     return;
@@ -1661,9 +1577,7 @@ function renderPosts() {
     feedStatusBox.hidden = false;
     feedEndNote.hidden = true;
     feedStatusBox.appendChild(el('h3', '', 'Could not load feed'));
-    feedStatusBox.appendChild(el('p', '', postsErrorMsg === 'permission-denied'
-      ? 'Publish firestore.rules in Firebase Console → Firestore Database → Rules.'
-      : `Database error: ${postsErrorMsg}`));
+    feedStatusBox.appendChild(el('p', '', postsErrorMsg));
     setupObservers();
     updateHud();
     return;
@@ -1715,14 +1629,12 @@ function renderPosts() {
 
   setupObservers();
   updateHud();
-  renderProfile();
 }
 
 function renderExplore() {
   if (!exploreGrid || !exploreAccountsList) return;
   const q = (exploreSearch ? exploreSearch.value : '').trim().toLowerCase();
 
-  // Real accounts only
   exploreAccountsList.textContent = '';
   const accounts = directoryProfiles.filter((p) => {
     const handle = String(p.handle || '').toLowerCase();
@@ -1772,11 +1684,11 @@ function renderExplore() {
     exploreAccountsList.appendChild(wrap);
   });
 
-  // Real photos only
   exploreGrid.textContent = '';
   const photos = communityPosts.filter((p) => {
+    const author = findUserProfileData(p.uid);
     const cap = String(p.caption || '').toLowerCase();
-    const handle = String(p.authorHandle || '').toLowerCase();
+    const handle = String(author.handle || '').toLowerCase();
     return !q || cap.includes(q) || handle.includes(q);
   });
 
@@ -1786,9 +1698,10 @@ function renderExplore() {
     : (q ? 'No matching photos found.' : 'No photos shared yet.');
 
   photos.forEach((p) => {
+    const author = findUserProfileData(p.uid);
     const tile = el('button', 'grid-tile');
     tile.type = 'button';
-    tile.setAttribute('aria-label', `${String(p.authorHandle || 'member')}: ${p.caption || 'photo'}`);
+    tile.setAttribute('aria-label', `${author.handle}: ${p.caption || 'photo'}`);
     const img = document.createElement('img');
     img.src = p.imageData;
     img.alt = p.caption || 'Minstagram photo';
@@ -1804,12 +1717,8 @@ if (exploreSearch) exploreSearch.addEventListener('input', renderExplore);
 
 function showPostPreview(post) {
   if (!post) return;
-  const author = findUserProfileData(post.uid, {
-    displayName: post.authorName,
-    handle: post.authorHandle,
-    photoURL: post.authorAvatar
-  });
-  const handleText = String(author.handle || post.authorHandle || '@member').replace(/^@/, '');
+  const author = findUserProfileData(post.uid);
+  const handleText = String(author.handle || '@member').replace(/^@/, '');
   document.getElementById('info-dialog-title').textContent = '@' + handleText;
   const body = document.getElementById('info-dialog-body');
   body.textContent = '';
@@ -1839,12 +1748,12 @@ function showPostPreview(post) {
   body.appendChild(preview);
 
   if (post.isCertifiedPost) body.appendChild(createCertBadge());
-  const likesCount = Array.isArray(post.likedBy) ? post.likedBy.length : 0;
-  body.appendChild(el('strong', '', `${likesCount.toLocaleString()} ${likesCount === 1 ? 'like' : 'likes'}`));
+  const likes = likesByPost.get(post.id) || [];
+  body.appendChild(el('strong', '', `${likes.length.toLocaleString()} ${likes.length === 1 ? 'like' : 'likes'}`));
   if (post.caption) body.appendChild(el('p', '', post.caption));
 
   const actions = el('div', 'post-preview-actions');
-  const isLiked = Boolean(currentUser && Array.isArray(post.likedBy) && post.likedBy.includes(currentUser.uid));
+  const isLiked = Boolean(currentUser && likes.includes(currentUser.uid));
   const likeBtn = el('button', isLiked ? 'btn-ig' : 'btn-outline', isLiked ? 'Liked ♥' : 'Like');
   likeBtn.type = 'button';
   likeBtn.addEventListener('click', async () => {
@@ -1958,7 +1867,7 @@ function renderProfile() {
     certified = own.certifiedMinstagrammer;
     postsForGrid = currentUser ? communityPosts.filter((p) => p.uid === currentUser.uid) : [];
     activeUidForStats = own.uid;
-    badgePostCount = badgeState.totalPostsCount;
+    badgePostCount = Math.max(badgeState.totalPostsCount, postsForGrid.length);
     badgeVerCount = badgeState.celebrityCount;
     fillAvatarNode(avatarEl, own.photoURL, own.initial, own.displayName);
   } else {
@@ -2045,7 +1954,6 @@ function renderProfile() {
     sBtn.onclick = () => startDirectMessage(findUserProfileData(viewedProfileUid));
   }
 
-  // Posts grid
   const postsGrid = document.getElementById('profile-posts-grid');
   const emptyBox = document.getElementById('profile-empty');
   postsGrid.textContent = '';
@@ -2069,7 +1977,6 @@ function renderProfile() {
     postsGrid.appendChild(tile);
   });
 
-  // Saved grid (own profile, private Firestore saved subcollection)
   const savedGrid = document.getElementById('profile-saved-grid');
   const savedEmpty = document.getElementById('profile-saved-empty');
   savedGrid.textContent = '';
@@ -2087,7 +1994,6 @@ function renderProfile() {
     savedGrid.appendChild(tile);
   });
 
-  // Badges tab
   const progress = Math.min(badgePostCount, 3);
   document.getElementById('minstagrammer-counter').textContent = certified ? '3 / 3 ★' : `${progress} / 3`;
   document.getElementById('minstagrammer-bar').style.inlineSize = `${(progress / 3) * 100}%`;
@@ -2144,7 +2050,7 @@ function openEditProfileDialog() {
 
 document.getElementById('edit-profile-form').addEventListener('submit', async (e) => {
   e.preventDefault();
-  if (!currentUser || !db) return;
+  if (!currentUser) return;
   editProfileError.hidden = true;
 
   const displayName = editDisplayNameInput.value.trim();
@@ -2167,18 +2073,15 @@ document.getElementById('edit-profile-form').addEventListener('submit', async (e
   editProfileSaveBtn.disabled = true;
   editProfileSaveBtn.textContent = 'Saving...';
   try {
-    await syncUserProfileToFirestore({
-      displayName,
-      handle: '@' + handleBody,
-      bio
-    });
+    await syncUserProfileToSupabase({ displayName, handle: '@' + handleBody, bio });
     closeDialog(editProfileDialog);
     renderStories();
     renderPosts();
+    renderExplore();
     renderProfile();
     showToast('Profile updated.');
   } catch (err) {
-    editProfileError.textContent = ruleErrorToast('profile editing', err);
+    editProfileError.textContent = friendlyError('profile editing', err);
     editProfileError.hidden = false;
   } finally {
     editProfileSaveBtn.disabled = false;
@@ -2206,19 +2109,23 @@ function openEditCaptionDialog(post) {
 
 document.getElementById('edit-caption-form').addEventListener('submit', async (e) => {
   e.preventDefault();
-  if (!pendingEditCaptionPost || !currentUser || !db) return;
+  if (!pendingEditCaptionPost || !currentUser) return;
   editCaptionError.hidden = true;
   editCaptionSaveBtn.disabled = true;
   editCaptionSaveBtn.textContent = 'Saving...';
   try {
-    await updateDoc(doc(db, 'posts', pendingEditCaptionPost.id), {
-      caption: editCaptionInput.value.trim().slice(0, 220)
-    });
+    const caption = editCaptionInput.value.trim().slice(0, 220);
+    await callApi({ action: 'update_caption', postId: pendingEditCaptionPost.id, caption });
+    const local = communityPosts.find((p) => p.id === pendingEditCaptionPost.id);
+    if (local) local.caption = caption;
     closeDialog(editCaptionDialog);
     pendingEditCaptionPost = null;
+    renderPosts();
+    renderExplore();
+    renderProfile();
     showToast('Caption updated.');
   } catch (err) {
-    editCaptionError.textContent = ruleErrorToast('caption editing', err);
+    editCaptionError.textContent = friendlyError('caption editing', err);
     editCaptionError.hidden = false;
   } finally {
     editCaptionSaveBtn.disabled = false;
@@ -2232,37 +2139,140 @@ function openDeleteConfirm(post) {
 }
 
 document.getElementById('confirm-delete-btn').addEventListener('click', async () => {
-  if (!pendingDeletePost || !currentUser || !db) return;
+  if (!pendingDeletePost || !currentUser) return;
   const btn = document.getElementById('confirm-delete-btn');
   btn.disabled = true;
   btn.textContent = 'Deleting...';
   try {
-    await deleteDoc(doc(db, 'posts', pendingDeletePost.id));
+    const id = pendingDeletePost.id;
+    const res = await callApi({ action: 'delete_post', postId: id });
+    communityPosts = communityPosts.filter((p) => p.id !== id);
+    likesByPost.delete(id);
+    savedPostIds.delete(id);
+    if (typeof res.postCount === 'number') {
+      badgeState.totalPostsCount = res.postCount;
+      saveBadgeCache(currentUser.uid, badgeState);
+    }
     pendingDeletePost = null;
     closeDialog(confirmDeleteDialog);
+    renderStories();
+    renderPosts();
+    renderExplore();
+    renderProfile();
     showToast('Post deleted.');
   } catch (err) {
-    showToast(ruleErrorToast('delete post', err));
+    showToast(friendlyError('delete post', err));
   } finally {
     btn.disabled = false;
     btn.textContent = 'Delete';
   }
 });
 
-/* ---------- Real-Time Post Comments ---------- */
+/* ---------- Real-Time Post Comments (Supabase Postgres + Realtime) ---------- */
 const commentsListEl = document.getElementById('comments-list');
 const commentsErrorEl = document.getElementById('comments-error');
 const commentInput = document.getElementById('comment-input');
 const commentSendBtn = document.getElementById('comment-send-btn');
 
+function teardownCommentsChannel() {
+  if (activeCommentsChannel && supabase) {
+    try { supabase.removeChannel(activeCommentsChannel); } catch (err) {}
+  }
+  activeCommentsChannel = null;
+}
+
 commentsDialog.addEventListener('close', () => {
-  if (unsubComments) { unsubComments(); unsubComments = null; }
+  teardownCommentsChannel();
   activeCommentsPost = null;
 });
 
+async function loadAndRenderComments(post) {
+  if (!supabase || !post) return;
+  const { data, error } = await supabase
+    .from('comments')
+    .select('*')
+    .eq('post_id', post.id)
+    .order('created_at', { ascending: true })
+    .limit(100);
+
+  if (!activeCommentsPost || activeCommentsPost.id !== post.id) return;
+  if (error) {
+    commentsListEl.textContent = '';
+    commentsErrorEl.textContent = friendlyError('comments', error);
+    commentsErrorEl.hidden = false;
+    return;
+  }
+
+  const rows = data || [];
+  commentCountCache.set(post.id, rows.length);
+  document.querySelectorAll('[data-comments-for]').forEach((btn) => {
+    if (btn.dataset.commentsFor !== post.id) return;
+    btn.textContent = rows.length > 0
+      ? `View all ${rows.length} ${rows.length === 1 ? 'comment' : 'comments'}`
+      : 'View or add comments';
+  });
+
+  commentsErrorEl.hidden = true;
+  commentsListEl.textContent = '';
+  if (rows.length === 0) {
+    commentsListEl.appendChild(el('p', 'muted-small', 'No comments yet. Start the conversation.'));
+    return;
+  }
+
+  rows.forEach((c) => {
+    const author = findUserProfileData(c.uid);
+    const handleText = String(author.handle || '@member').replace(/^@/, '');
+
+    const row = el('div', 'comment-row');
+    const avBtn = el('button', 'comment-avatar-btn');
+    avBtn.type = 'button';
+    avBtn.setAttribute('aria-label', `View ${handleText}'s profile`);
+    fillAvatarNode(avBtn, author.photoURL || '', (author.displayName || 'M').charAt(0).toUpperCase(), author.displayName);
+    avBtn.addEventListener('click', () => {
+      closeDialog(commentsDialog);
+      openUserProfile(c.uid);
+    });
+    row.appendChild(avBtn);
+
+    const body = el('div', 'comment-body');
+    const line = el('p', 'comment-line');
+    const authorBtn = el('button', 'comment-author-btn', handleText);
+    authorBtn.type = 'button';
+    authorBtn.addEventListener('click', () => {
+      closeDialog(commentsDialog);
+      openUserProfile(c.uid);
+    });
+    line.appendChild(authorBtn);
+    line.appendChild(document.createTextNode(c.text));
+    body.appendChild(line);
+
+    const meta = el('div', 'comment-meta');
+    meta.appendChild(el('span', '', formatRelativeTime(c.created_at)));
+    const canDelete = currentUser && (c.uid === currentUser.uid || post.uid === currentUser.uid);
+    if (canDelete) {
+      const delBtn = el('button', 'comment-del-btn', 'Delete');
+      delBtn.type = 'button';
+      delBtn.addEventListener('click', async () => {
+        try {
+          await callApi({ action: 'delete_comment', commentId: c.id });
+          await loadAndRenderComments(post);
+        } catch (err) {
+          commentsErrorEl.textContent = friendlyError('deleting comment', err);
+          commentsErrorEl.hidden = false;
+        }
+      });
+      meta.appendChild(delBtn);
+    }
+    body.appendChild(meta);
+    row.appendChild(body);
+    commentsListEl.appendChild(row);
+  });
+  commentsListEl.scrollTop = commentsListEl.scrollHeight;
+}
+
 function openCommentsDialog(post) {
-  if (!post || !db) return;
-  if (unsubComments) { unsubComments(); unsubComments = null; }
+  if (!post || !supabase) return;
+  teardownCommentsChannel();
   activeCommentsPost = post;
   commentsErrorEl.hidden = true;
   commentsListEl.textContent = '';
@@ -2274,84 +2284,15 @@ function openCommentsDialog(post) {
   commentInput.placeholder = currentUser ? 'Add a comment...' : 'Sign in to comment';
   openDialog(commentsDialog);
 
-  unsubComments = onSnapshot(
-    query(collection(db, 'posts', post.id, 'comments'), orderBy('createdAt', 'asc'), limit(100)),
-    (snapshot) => {
-      commentCountCache.set(post.id, snapshot.size);
-      document.querySelectorAll('[data-comments-for]').forEach((btn) => {
-        if (btn.dataset.commentsFor !== post.id) return;
-        btn.textContent = snapshot.size > 0
-          ? `View all ${snapshot.size} ${snapshot.size === 1 ? 'comment' : 'comments'}`
-          : 'View or add comments';
-      });
-      commentsErrorEl.hidden = true;
-      commentsListEl.textContent = '';
-
-      if (snapshot.empty) {
-        commentsListEl.appendChild(el('p', 'muted-small', 'No comments yet. Start the conversation.'));
-        return;
-      }
-
-      snapshot.docs.forEach((snapDoc) => {
-        const c = snapDoc.data();
-        const author = findUserProfileData(c.uid, {
-          displayName: c.authorName,
-          handle: c.authorHandle,
-          photoURL: c.authorAvatar
-        });
-        const handleText = String(author.handle || c.authorHandle || '@member').replace(/^@/, '');
-
-        const row = el('div', 'comment-row');
-        const avBtn = el('button', 'comment-avatar-btn');
-        avBtn.type = 'button';
-        avBtn.setAttribute('aria-label', `View ${handleText}'s profile`);
-        fillAvatarNode(avBtn, author.photoURL || '', (author.displayName || 'M').charAt(0).toUpperCase(), author.displayName);
-        avBtn.addEventListener('click', () => {
-          closeDialog(commentsDialog);
-          openUserProfile(c.uid);
-        });
-        row.appendChild(avBtn);
-
-        const body = el('div', 'comment-body');
-        const line = el('p', 'comment-line');
-        const authorBtn = el('button', 'comment-author-btn', handleText);
-        authorBtn.type = 'button';
-        authorBtn.addEventListener('click', () => {
-          closeDialog(commentsDialog);
-          openUserProfile(c.uid);
-        });
-        line.appendChild(authorBtn);
-        line.appendChild(document.createTextNode(c.text));
-        body.appendChild(line);
-
-        const meta = el('div', 'comment-meta');
-        meta.appendChild(el('span', '', formatRelativeTime(c.createdAt)));
-        const canDelete = currentUser && (c.uid === currentUser.uid || post.uid === currentUser.uid);
-        if (canDelete) {
-          const delBtn = el('button', 'comment-del-btn', 'Delete');
-          delBtn.type = 'button';
-          delBtn.addEventListener('click', async () => {
-            try {
-              await deleteDoc(doc(db, 'posts', post.id, 'comments', snapDoc.id));
-            } catch (err) {
-              commentsErrorEl.textContent = ruleErrorToast('deleting comments', err);
-              commentsErrorEl.hidden = false;
-            }
-          });
-          meta.appendChild(delBtn);
-        }
-        body.appendChild(meta);
-        row.appendChild(body);
-        commentsListEl.appendChild(row);
-      });
-      commentsListEl.scrollTop = commentsListEl.scrollHeight;
-    },
-    (err) => {
-      commentsListEl.textContent = '';
-      commentsErrorEl.textContent = ruleErrorToast('comments', err);
-      commentsErrorEl.hidden = false;
-    }
-  );
+  loadAndRenderComments(post);
+  activeCommentsChannel = supabase
+    .channel(`comments:${post.id}`)
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'comments', filter: `post_id=eq.${post.id}` },
+      () => loadAndRenderComments(post)
+    )
+    .subscribe();
 }
 
 commentInput.addEventListener('keydown', (e) => {
@@ -2360,7 +2301,7 @@ commentInput.addEventListener('keydown', (e) => {
 
 document.getElementById('comment-form').addEventListener('submit', async (e) => {
   e.preventDefault();
-  if (!activeCommentsPost || !db) return;
+  if (!activeCommentsPost) return;
   if (!currentUser) {
     pendingCommentPost = activeCommentsPost;
     closeDialog(commentsDialog);
@@ -2370,23 +2311,15 @@ document.getElementById('comment-form').addEventListener('submit', async (e) => 
   const text = commentInput.value.trim();
   if (!text || isSendingComment) return;
 
-  const own = getOwnProfile();
   isSendingComment = true;
   commentSendBtn.disabled = true;
   commentInput.value = '';
   commentsErrorEl.hidden = true;
-
   try {
-    await addDoc(collection(db, 'posts', activeCommentsPost.id, 'comments'), {
-      uid: currentUser.uid,
-      authorName: own.displayName.slice(0, 80),
-      authorHandle: own.handle.slice(0, 50),
-      authorAvatar: own.photoURL.slice(0, 500),
-      text: text.slice(0, 300),
-      createdAt: serverTimestamp()
-    });
+    await callApi({ action: 'add_comment', postId: activeCommentsPost.id, text });
+    await loadAndRenderComments(activeCommentsPost);
   } catch (err) {
-    commentsErrorEl.textContent = ruleErrorToast('comments', err);
+    commentsErrorEl.textContent = friendlyError('comments', err);
     commentsErrorEl.hidden = false;
     commentInput.value = text;
   } finally {
@@ -2396,7 +2329,27 @@ document.getElementById('comment-form').addEventListener('submit', async (e) => 
   }
 });
 
-/* ---------- Real-Time Direct Messages ---------- */
+/* ---------- Direct Messages (Verified Private Edge Function API) ---------- */
+function syncDmSplitLayout() {
+  const isDesktop = dmSplitMq.matches;
+  const hasThread = Boolean(activePeer);
+  if (isDesktop) {
+    dmInboxPanel.hidden = false;
+    dmThreadPanel.hidden = !hasThread;
+    if (dmDesktopEmpty) dmDesktopEmpty.hidden = hasThread || !currentUser;
+  } else {
+    dmInboxPanel.hidden = hasThread;
+    dmThreadPanel.hidden = !hasThread;
+    if (dmDesktopEmpty) dmDesktopEmpty.hidden = true;
+  }
+}
+
+if (typeof dmSplitMq.addEventListener === 'function') {
+  dmSplitMq.addEventListener('change', syncDmSplitLayout);
+} else if (typeof dmSplitMq.addListener === 'function') {
+  dmSplitMq.addListener(syncDmSplitLayout);
+}
+
 function renderMessagesInbox() {
   const own = getOwnProfile();
   document.getElementById('dm-inbox-handle').textContent = own.signedIn ? own.handle.replace(/^@/, '') : 'Messages';
@@ -2406,20 +2359,15 @@ function renderMessagesInbox() {
   if (!own.signedIn) return;
 
   dmStatusNote.hidden = !dmErrorMsg;
-  if (dmErrorMsg) {
-    dmStatusNote.textContent = dmErrorMsg === 'permission-denied'
-      ? 'Publish the updated firestore.rules in Firebase Console to enable real-time DMs.'
-      : `Could not load messages (${dmErrorMsg}).`;
-  }
+  if (dmErrorMsg) dmStatusNote.textContent = dmErrorMsg;
 
   const q = (dmSearchInput ? dmSearchInput.value : '').trim().toLowerCase();
 
   dmConversationsList.textContent = '';
   const visibleConvs = conversations.filter((conv) => {
-    const otherUid = (conv.participants || []).find((id) => id !== currentUser.uid);
+    const otherUid = conv.participants.find((id) => id !== currentUser.uid);
     if (!otherUid) return false;
-    const meta = (conv.participantMeta && conv.participantMeta[otherUid]) || {};
-    const peerData = findUserProfileData(otherUid, meta);
+    const peerData = findUserProfileData(otherUid);
     if (!q) return true;
     return String(peerData.displayName || '').toLowerCase().includes(q) ||
       String(peerData.handle || '').toLowerCase().includes(q) ||
@@ -2430,10 +2378,9 @@ function renderMessagesInbox() {
   dmNoChats.textContent = q ? 'No matching chats.' : 'No chats yet — pick someone below to start a conversation.';
 
   visibleConvs.forEach((conv) => {
-    const otherUid = (conv.participants || []).find((id) => id !== currentUser.uid);
+    const otherUid = conv.participants.find((id) => id !== currentUser.uid);
     if (!otherUid) return;
-    const meta = (conv.participantMeta && conv.participantMeta[otherUid]) || {};
-    const peerData = findUserProfileData(otherUid, meta);
+    const peerData = findUserProfileData(otherUid);
     const unread = isConvUnread(conv);
 
     const row = el('button', 'dm-row' + (unread ? ' is-unread' : ''));
@@ -2487,7 +2434,7 @@ function renderMessagesInbox() {
     body.appendChild(top);
     body.appendChild(el('p', 'dm-preview', person.handle || '@member'));
     row.appendChild(body);
-    row.addEventListener('click', () => openThread(findUserProfileData(person.uid, person)));
+    row.addEventListener('click', () => openThread(person));
     dmPeopleList.appendChild(row);
   });
 }
@@ -2522,81 +2469,57 @@ function startDirectMessage(peer) {
   openThread(findUserProfileData(peer.uid, peer));
 }
 
-function detachThreadMessages() {
-  if (unsubThread) { unsubThread(); unsubThread = null; }
-}
-
-function syncDmSplitLayout() {
-  const isDesktop = dmSplitMq.matches;
-  const hasThread = Boolean(activePeer);
-  if (isDesktop) {
-    dmInboxPanel.hidden = false;
-    dmThreadPanel.hidden = !hasThread;
-    if (dmDesktopEmpty) dmDesktopEmpty.hidden = hasThread || !currentUser;
-  } else {
-    dmInboxPanel.hidden = hasThread;
-    dmThreadPanel.hidden = !hasThread;
-    if (dmDesktopEmpty) dmDesktopEmpty.hidden = true;
-  }
-}
-
-if (typeof dmSplitMq.addEventListener === 'function') {
-  dmSplitMq.addEventListener('change', syncDmSplitLayout);
-} else if (typeof dmSplitMq.addListener === 'function') {
-  dmSplitMq.addListener(syncDmSplitLayout);
-}
-
 function closeThread() {
-  if (unsubConvDoc) { unsubConvDoc(); unsubConvDoc = null; }
-  detachThreadMessages();
+  stopThreadPolling();
   activePeer = null;
   syncDmSplitLayout();
 }
 
-function attachThreadMessages(convId, peer) {
-  if (unsubThread || !db || !currentUser) return;
-  const msgsQ = query(collection(db, 'conversations', convId, 'messages'), orderBy('createdAt', 'asc'), limit(150));
-  unsubThread = onSnapshot(
-    msgsQ,
-    (snapshot) => {
-      if (!activePeer || activePeer.uid !== peer.uid) return;
-      dmMessagesList.textContent = '';
-      if (snapshot.empty) {
-        dmMessagesList.appendChild(el('div', 'dm-empty-thread', `Say hi to ${peer.handle || peer.displayName}.`));
-        return;
-      }
-      let latestMs = 0;
-      snapshot.docs.forEach((d) => {
-        const msg = d.data();
-        latestMs = Math.max(latestMs, toMillis(msg.createdAt));
-        const isMe = msg.senderUid === currentUser.uid;
-        const row = el('div', 'msg-row' + (isMe ? ' is-me' : ''));
-        if (!isMe) {
-          const av = el('div', 'msg-avatar');
-          fillAvatarNode(av, activePeer.photoURL || '', (activePeer.displayName || 'M').charAt(0).toUpperCase(), activePeer.displayName);
-          row.appendChild(av);
-        }
-        const col = el('div', 'msg-col');
-        col.appendChild(el('div', 'msg-bubble', msg.text));
-        const timeStr = formatMessageTime(msg.createdAt);
-        if (timeStr) col.appendChild(el('span', 'msg-time', timeStr));
-        row.appendChild(col);
-        dmMessagesList.appendChild(row);
-      });
-      if (latestMs > 0) markConvSeen(convId, latestMs);
-      dmMessagesScroll.scrollTop = dmMessagesScroll.scrollHeight;
-    },
-    (err) => {
-      dmMessagesList.textContent = '';
-      dmMessagesList.appendChild(el('div', 'dm-empty-thread', ruleErrorToast('direct messages', err)));
+async function fetchAndRenderMessages(peer, scrollIfNearBottom = false) {
+  if (!currentUser || !peer || !activePeer || activePeer.uid !== peer.uid) return;
+  try {
+    const res = await callApi({ action: 'list_messages', peerUid: peer.uid });
+    if (!activePeer || activePeer.uid !== peer.uid) return;
+    const rows = Array.isArray(res.messages) ? res.messages : [];
+    const wasAtBottom = dmMessagesScroll.scrollHeight - dmMessagesScroll.scrollTop - dmMessagesScroll.clientHeight < 90;
+
+    dmMessagesList.textContent = '';
+    if (rows.length === 0) {
+      dmMessagesList.appendChild(el('div', 'dm-empty-thread', `Say hi to ${peer.handle || peer.displayName}.`));
+      return;
     }
-  );
+
+    let latestMs = 0;
+    rows.forEach((msg) => {
+      latestMs = Math.max(latestMs, toMillis(msg.created_at));
+      const isMe = msg.sender_uid === currentUser.uid;
+      const row = el('div', 'msg-row' + (isMe ? ' is-me' : ''));
+      if (!isMe) {
+        const av = el('div', 'msg-avatar');
+        fillAvatarNode(av, activePeer.photoURL || '', (activePeer.displayName || 'M').charAt(0).toUpperCase(), activePeer.displayName);
+        row.appendChild(av);
+      }
+      const col = el('div', 'msg-col');
+      col.appendChild(el('div', 'msg-bubble', msg.text));
+      const timeStr = formatMessageTime(msg.created_at);
+      if (timeStr) col.appendChild(el('span', 'msg-time', timeStr));
+      row.appendChild(col);
+      dmMessagesList.appendChild(row);
+    });
+
+    if (latestMs > 0) markConvSeen(getConvId(currentUser.uid, peer.uid), latestMs);
+    if (!scrollIfNearBottom || wasAtBottom) dmMessagesScroll.scrollTop = dmMessagesScroll.scrollHeight;
+  } catch (err) {
+    if (!scrollIfNearBottom) {
+      dmMessagesList.textContent = '';
+      dmMessagesList.appendChild(el('div', 'dm-empty-thread', friendlyError('direct messages', err)));
+    }
+  }
 }
 
 function openThread(peer) {
-  if (!peer || !peer.uid || !currentUser || !db) return;
-  if (unsubConvDoc) { unsubConvDoc(); unsubConvDoc = null; }
-  detachThreadMessages();
+  if (!peer || !peer.uid || !currentUser) return;
+  stopThreadPolling();
 
   activePeer = findUserProfileData(peer.uid, peer);
   syncDmSplitLayout();
@@ -2608,72 +2531,21 @@ function openThread(peer) {
   dmMessagesList.textContent = '';
   dmMessagesList.appendChild(el('div', 'dm-empty-thread', 'Loading conversation…'));
 
-  const convId = getConvId(currentUser.uid, activePeer.uid);
-  const convRef = doc(db, 'conversations', convId);
-
-  // Watch parent conversation doc FIRST so opening a brand-new DM never hits
-  // permission-denied on the messages subcollection before the first message exists!
-  unsubConvDoc = onSnapshot(
-    convRef,
-    (convSnap) => {
-      if (!activePeer || activePeer.uid !== peer.uid) return;
-      if (!convSnap.exists()) {
-        detachThreadMessages();
-        dmMessagesList.textContent = '';
-        dmMessagesList.appendChild(el('div', 'dm-empty-thread', `Say hi to ${activePeer.handle || activePeer.displayName}.`));
-        return;
-      }
-      const data = convSnap.data();
-      const updatedMs = toMillis(data.updatedAt);
-      if (updatedMs > 0) markConvSeen(convId, updatedMs);
-      attachThreadMessages(convId, activePeer);
-    },
-    (err) => {
-      detachThreadMessages();
-      dmMessagesList.textContent = '';
-      dmMessagesList.appendChild(el('div', 'dm-empty-thread', ruleErrorToast('direct messages', err)));
+  fetchAndRenderMessages(activePeer, false);
+  threadPollTimer = setInterval(() => {
+    if (currentUser && activePeer && document.visibilityState === 'visible') {
+      fetchAndRenderMessages(activePeer, true);
     }
-  );
+  }, 2500);
 }
 
 async function sendDmText(peer, rawText) {
   const text = String(rawText || '').trim().slice(0, 500);
-  if (!text || !peer || !peer.uid || !currentUser || !db) return false;
-  const own = getOwnProfile();
-  const convId = getConvId(currentUser.uid, peer.uid);
-  const convRef = doc(db, 'conversations', convId);
-  const participants = [currentUser.uid, peer.uid].sort();
-  const cleanOwnMeta = sanitizeMeta(own);
-  const cleanPeerMeta = sanitizeMeta(peer);
-  const participantMeta = {
-    [currentUser.uid]: cleanOwnMeta,
-    [peer.uid]: cleanPeerMeta
-  };
-
-  const existing = await getDoc(convRef);
-  if (!existing.exists()) {
-    await setDoc(convRef, {
-      participants,
-      participantMeta,
-      lastMessage: text,
-      lastSenderUid: currentUser.uid,
-      updatedAt: serverTimestamp()
-    });
-  } else {
-    await updateDoc(convRef, {
-      [`participantMeta.${currentUser.uid}`]: cleanOwnMeta,
-      lastMessage: text,
-      lastSenderUid: currentUser.uid,
-      updatedAt: serverTimestamp()
-    });
-  }
-  await addDoc(collection(db, 'conversations', convId, 'messages'), {
-    senderUid: currentUser.uid,
-    text,
-    createdAt: serverTimestamp()
-  });
-  markConvSeen(convId, Date.now());
-  return true;
+  if (!text || !peer || !peer.uid || !currentUser) return false;
+  const res = await callApi({ action: 'send_message', peerUid: peer.uid, text });
+  markConvSeen(getConvId(currentUser.uid, peer.uid), Date.now());
+  await loadPrivateConversations();
+  return res;
 }
 
 document.getElementById('dm-back-btn').addEventListener('click', () => {
@@ -2693,7 +2565,7 @@ dmInput.addEventListener('keydown', (e) => {
 
 document.getElementById('dm-composer').addEventListener('submit', async (e) => {
   e.preventDefault();
-  if (!activePeer || !currentUser || !db || isSendingDm) return;
+  if (!activePeer || !currentUser || isSendingDm) return;
   const text = dmInput.value.trim();
   if (!text) return;
 
@@ -2702,8 +2574,9 @@ document.getElementById('dm-composer').addEventListener('submit', async (e) => {
   dmInput.value = '';
   try {
     await sendDmText(activePeer, text);
+    await fetchAndRenderMessages(activePeer, false);
   } catch (err) {
-    showToast(ruleErrorToast('direct messages', err));
+    showToast(friendlyError('direct messages', err));
     dmInput.value = text;
   } finally {
     isSendingDm = false;
@@ -2717,17 +2590,14 @@ function getRealActivityItems() {
   if (!currentUser) return [];
   const items = [];
 
-  // Unread incoming DMs
   conversations.forEach((conv) => {
     if (conv.lastSenderUid === currentUser.uid) return;
-    const otherUid = (conv.participants || []).find((id) => id !== currentUser.uid);
+    const otherUid = conv.participants.find((id) => id !== currentUser.uid);
     if (!otherUid) return;
-    const meta = (conv.participantMeta && conv.participantMeta[otherUid]) || {};
-    const peer = findUserProfileData(otherUid, meta);
-    const ms = toMillis(conv.updatedAt);
+    const peer = findUserProfileData(otherUid);
     items.push({
       kind: 'dm',
-      ts: ms,
+      ts: toMillis(conv.updatedAt),
       unread: isConvUnread(conv),
       actor: peer,
       text: `sent you a message: "${String(conv.lastMessage || '').slice(0, 60)}"`,
@@ -2738,30 +2608,29 @@ function getRealActivityItems() {
     });
   });
 
-  // Real followers
   const lastSeenAct = Number(uiState.lastActivitySeenByUid[currentUser.uid] || 0);
-  ownFollowerEdges.forEach((edge) => {
-    if (!edge || !edge.followerUid || edge.followerUid === currentUser.uid) return;
-    const actor = findUserProfileData(edge.followerUid);
-    const ms = toMillis(edge.createdAt);
-    items.push({
-      kind: 'follow',
-      ts: ms,
-      unread: ms > lastSeenAct,
-      actor,
-      text: 'started following you.',
-      onClick: () => {
-        closeDialog(infoDialog);
-        openUserProfile(actor.uid);
-      }
+  allFollows
+    .filter((f) => f.targetUid === currentUser.uid && f.followerUid !== currentUser.uid)
+    .forEach((edge) => {
+      const actor = findUserProfileData(edge.followerUid);
+      const ms = toMillis(edge.createdAt);
+      items.push({
+        kind: 'follow',
+        ts: ms,
+        unread: ms > lastSeenAct,
+        actor,
+        text: 'started following you.',
+        onClick: () => {
+          closeDialog(infoDialog);
+          openUserProfile(actor.uid);
+        }
+      });
     });
-  });
 
-  // Real likes on your posts
   communityPosts
     .filter((p) => p.uid === currentUser.uid)
     .forEach((post) => {
-      const likers = Array.isArray(post.likedBy) ? post.likedBy.filter((uid) => uid !== currentUser.uid) : [];
+      const likers = (likesByPost.get(post.id) || []).filter((uid) => uid !== currentUser.uid);
       if (likers.length === 0) return;
       const latestLiker = findUserProfileData(likers[likers.length - 1]);
       const extra = likers.length > 1 ? ` and ${likers.length - 1} other${likers.length - 1 === 1 ? '' : 's'}` : '';
@@ -2786,9 +2655,7 @@ function updateNotificationIndicators() {
   const hasUnreadDm = currentUser ? conversations.some(isConvUnread) : false;
   if (navDmDot) navDmDot.hidden = !hasUnreadDm;
 
-  const hasUnreadActivity = currentUser
-    ? getRealActivityItems().some((item) => item.unread)
-    : false;
+  const hasUnreadActivity = currentUser ? getRealActivityItems().some((item) => item.unread) : false;
   if (openNotifsBtn) openNotifsBtn.classList.toggle('has-dot', hasUnreadActivity);
 }
 
@@ -2848,8 +2715,9 @@ openNotifsBtn.addEventListener('click', () => {
   openDialog(infoDialog);
 });
 
-/* ---------- Feature #1: Create Post ---------- */
-let selectedCompressedData = '';
+/* ---------- Feature #1: Create Post (Binary Upload to Supabase Storage!) ---------- */
+let selectedPhotoBlob = null;
+let selectedPreviewUrl = '';
 const postFileInput = document.getElementById('post-file-input');
 const postPreviewImg = document.getElementById('post-preview-img');
 const uploadPlaceholder = document.getElementById('upload-placeholder');
@@ -2865,43 +2733,57 @@ postCaptionInput.addEventListener('input', () => {
 
 changePhotoBtn.addEventListener('click', () => postFileInput.click());
 
-function compressImageToDataUrl(file) {
+function compressImageToBlob(file) {
   return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Could not read image file.'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('Invalid image file.'));
-      img.onload = () => {
-        const maxDim = 720;
-        let { width, height } = img;
-        if (width > maxDim || height > maxDim) {
-          if (width >= height) { height = Math.round((height * maxDim) / width); width = maxDim; }
-          else { width = Math.round((width * maxDim) / height); height = maxDim; }
-        }
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        canvas.getContext('2d').drawImage(img, 0, 0, width, height);
-        let dataUrl = canvas.toDataURL('image/jpeg', 0.68);
-        if (dataUrl.length > 360000) dataUrl = canvas.toDataURL('image/jpeg', 0.5);
-        if (dataUrl.length > 395000) {
-          const small = document.createElement('canvas');
-          small.width = Math.round(width * 0.72);
-          small.height = Math.round(height * 0.72);
-          small.getContext('2d').drawImage(canvas, 0, 0, small.width, small.height);
-          dataUrl = small.toDataURL('image/jpeg', 0.55);
-        }
-        if (dataUrl.length > 399000) {
-          reject(new Error('Image is still too large after compression. Try a smaller photo.'));
-          return;
-        }
-        resolve(dataUrl);
-      };
-      img.src = reader.result;
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('Invalid image file.'));
     };
-    reader.readAsDataURL(file);
+    img.onload = () => {
+      const maxDim = 1280;
+      let { width, height } = img;
+      if (width > maxDim || height > maxDim) {
+        if (width >= height) { height = Math.round((height * maxDim) / width); width = maxDim; }
+        else { width = Math.round((width * maxDim) / height); height = maxDim; }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+      URL.revokeObjectURL(objectUrl);
+      canvas.toBlob(
+        (blob) => {
+          if (!blob) { reject(new Error('Could not encode image.')); return; }
+          if (blob.size > 5 * 1024 * 1024) {
+            reject(new Error('Photo is larger than 5 MB even after resizing.'));
+            return;
+          }
+          resolve(blob);
+        },
+        'image/jpeg',
+        0.84
+      );
+    };
+    img.src = objectUrl;
   });
+}
+
+function resetCreateForm() {
+  if (selectedPreviewUrl) {
+    URL.revokeObjectURL(selectedPreviewUrl);
+    selectedPreviewUrl = '';
+  }
+  selectedPhotoBlob = null;
+  postFileInput.value = '';
+  postCaptionInput.value = '';
+  captionCharCount.textContent = '0/220';
+  postPreviewImg.hidden = true;
+  postPreviewImg.removeAttribute('src');
+  changePhotoBtn.hidden = true;
+  uploadPlaceholder.hidden = false;
+  publishPostBtn.disabled = true;
 }
 
 postFileInput.addEventListener('change', async () => {
@@ -2909,19 +2791,17 @@ postFileInput.addEventListener('change', async () => {
   const file = postFileInput.files && postFileInput.files[0];
   if (!file) return;
   if (file.type && file.type.startsWith('video/')) {
-    postFileInput.value = '';
-    selectedCompressedData = '';
-    postPreviewImg.hidden = true;
-    changePhotoBtn.hidden = true;
-    uploadPlaceholder.hidden = false;
-    publishPostBtn.disabled = true;
+    resetCreateForm();
     createError.textContent = 'Videos are disabled here. Please select a photo.';
     createError.hidden = false;
     return;
   }
   try {
-    selectedCompressedData = await compressImageToDataUrl(file);
-    postPreviewImg.src = selectedCompressedData;
+    const blob = await compressImageToBlob(file);
+    if (selectedPreviewUrl) URL.revokeObjectURL(selectedPreviewUrl);
+    selectedPhotoBlob = blob;
+    selectedPreviewUrl = URL.createObjectURL(blob);
+    postPreviewImg.src = selectedPreviewUrl;
     postPreviewImg.hidden = false;
     changePhotoBtn.hidden = false;
     uploadPlaceholder.hidden = true;
@@ -2936,47 +2816,32 @@ document.getElementById('create-post-form').addEventListener('submit', async (e)
   e.preventDefault();
   createError.hidden = true;
   if (!currentUser) { closeDialog(createDialog); requireSignInThenCreate(); return; }
-  if (!selectedCompressedData || !db) return;
-
-  const own = getOwnProfile();
-  const nextCount = badgeState.totalPostsCount + 1;
-  const isThirdPost = nextCount === 3 && !badgeState.certifiedMinstagrammer;
+  if (!selectedPhotoBlob) return;
 
   publishPostBtn.disabled = true;
-  publishPostBtn.textContent = 'Sharing...';
+  publishPostBtn.textContent = 'Uploading...';
 
   try {
-    await addDoc(collection(db, 'posts'), {
-      uid: currentUser.uid,
-      authorName: own.displayName.slice(0, 80),
-      authorHandle: own.handle.slice(0, 50),
-      authorAvatar: own.photoURL.slice(0, 500),
-      imageData: selectedCompressedData,
-      caption: postCaptionInput.value.trim().slice(0, 220),
-      createdAt: serverTimestamp(),
-      isCertifiedPost: isThirdPost,
-      verified: Boolean(badgeState.mintVerified),
-      likedBy: []
-    });
+    const res = await uploadPostBinary(selectedPhotoBlob, postCaptionInput.value.trim().slice(0, 220));
+    if (res.profile) applyOwnProfileFromServer(mapProfileRow(res.profile));
+    if (res.post) {
+      const normalized = mapPostRow(res.post);
+      likesByPost.set(normalized.id, []);
+      communityPosts.unshift(normalized);
+    }
 
-    badgeState.totalPostsCount = nextCount;
-    if (isThirdPost) badgeState.certifiedMinstagrammer = true;
-    saveBadgeCache(currentUser.uid, badgeState);
-    try { await syncUserProfileToFirestore(); } catch (err) {}
-
-    postFileInput.value = '';
-    selectedCompressedData = '';
-    postCaptionInput.value = '';
-    captionCharCount.textContent = '0/220';
-    postPreviewImg.hidden = true;
-    changePhotoBtn.hidden = true;
-    uploadPlaceholder.hidden = false;
+    const count = badgeState.totalPostsCount;
+    const isThirdPost = Boolean(res.isThirdPost);
+    resetCreateForm();
     closeDialog(createDialog);
     feedFilter = 'all';
     document.querySelectorAll('[data-feed-filter]').forEach((tab) => {
       tab.setAttribute('aria-selected', String(tab.dataset.feedFilter === 'all'));
     });
     switchTab('feed');
+    renderStories();
+    renderPosts();
+    renderExplore();
     renderProfile();
 
     if (isThirdPost) {
@@ -2984,15 +2849,15 @@ document.getElementById('create-post-form').addEventListener('submit', async (e)
       fireConfetti();
       setTimeout(() => fireConfetti(), 900);
       openDialog(celebrationDialog);
-    } else if (nextCount === 1) {
-      showToast('1/3 posted live. Calm down, nobody\'s clapping yet.');
-    } else if (nextCount === 2) {
+    } else if (count === 1) {
+      showToast("1/3 posted live to Supabase Storage. Calm down, nobody's clapping yet.");
+    } else if (count === 2) {
       showToast('2/3 posted live. One more photo and the confetti storm drops.');
     } else {
       showToast('Shared live to the feed.');
     }
   } catch (err) {
-    createError.textContent = ruleErrorToast('photo uploads', err);
+    createError.textContent = friendlyError('photo uploads', err);
     createError.hidden = false;
     publishPostBtn.disabled = false;
   } finally {
@@ -3003,7 +2868,6 @@ document.getElementById('create-post-form').addEventListener('submit', async (e)
 document.getElementById('celebration-profile-btn').addEventListener('click', () => {
   closeDialog(celebrationDialog);
   viewedProfileUid = null;
-  subscribeViewedProfileEdges('');
   activeProfileSubTab = 'badges';
   switchTab('profile', { keepViewedProfile: true });
   renderProfile();
@@ -3047,17 +2911,21 @@ function incrementCelebrity(amount) {
     badgeState.mintVerified = true;
     stopMic();
     saveBadgeCache(currentUser.uid, badgeState);
-    syncUserProfileToFirestore().catch(() => {});
+    syncUserProfileToSupabase({ celebrityCount: 100, mintVerified: true })
+      .then(() => { renderPosts(); renderExplore(); renderProfile(); })
+      .catch(() => {});
     updateVerifyUI();
     renderPosts();
     playFanfare();
     fireConfetti();
-    showToast('Unlocked: Slightly crooked Verified Badge ✓', 4000);
+    showToast('Unlocked: Scalloped Verified Badge ✓', 4000);
     return;
   }
   saveBadgeCache(currentUser.uid, badgeState);
   updateVerifyUI();
-  if (badgeState.celebrityCount % 10 === 0) syncUserProfileToFirestore().catch(() => {});
+  if (badgeState.celebrityCount % 10 === 0) {
+    syncUserProfileToSupabase({ celebrityCount: badgeState.celebrityCount }).catch(() => {});
+  }
 }
 
 function countPhraseOccurrences(text) {
@@ -3173,7 +3041,7 @@ lockDialog.addEventListener('close', () => {
   scrollLockDismissed = true;
 });
 
-/* ---------- Auth Actions ---------- */
+/* ---------- Auth Actions (Firebase Auth ONLY) ---------- */
 async function handleGoogleSignIn() {
   const feedback = document.getElementById('auth-feedback');
   feedback.hidden = true;
@@ -3198,11 +3066,14 @@ async function handleGoogleSignIn() {
 }
 
 async function handleSignOut() {
+  stopPrivatePolling();
   if (auth) await signOut(auth);
   currentUser = null;
+  ownProfileData = null;
   viewedProfileUid = null;
-  subscribeViewedProfileEdges('');
-  clearUserSubscriptions();
+  savedPostIds = new Set();
+  conversations = [];
+  dmErrorMsg = '';
   badgeState = emptyBadgeState();
   closeThread();
   renderStories();
@@ -3243,7 +3114,6 @@ document.getElementById('open-create-btn').addEventListener('click', requireSign
 document.getElementById('empty-upload-btn').addEventListener('click', requireSignInThenCreate);
 document.getElementById('hud-posts').addEventListener('click', () => {
   viewedProfileUid = null;
-  subscribeViewedProfileEdges('');
   activeProfileSubTab = 'badges';
   switchTab('profile', { keepViewedProfile: true });
   renderProfile();
@@ -3308,17 +3178,25 @@ renderStories();
 renderPosts();
 updateVerifyUI();
 updateNotificationIndicators();
-subscribePublicData();
+loadPublicData();
+subscribePublicRealtime();
 
 if (auth) {
-  onAuthStateChanged(auth, (user) => {
+  onAuthStateChanged(auth, async (user) => {
     currentUser = user || null;
     if (currentUser) {
       badgeState = loadBadgeCache(currentUser.uid);
-      subscribeUserScopedData(currentUser.uid);
+      startPrivatePolling();
+      try { await syncUserProfileToSupabase(); } catch (err) {}
+      loadPrivateSaved();
+      loadPrivateConversations();
       flushPendingAuthActions();
     } else {
-      clearUserSubscriptions();
+      stopPrivatePolling();
+      ownProfileData = null;
+      savedPostIds = new Set();
+      conversations = [];
+      dmErrorMsg = '';
       badgeState = emptyBadgeState();
       if (activePeer) closeThread();
     }
