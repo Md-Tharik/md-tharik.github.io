@@ -427,15 +427,26 @@ function createVerifiedBadge(large) {
   span.setAttribute('aria-label', 'Verified');
   const svgNS = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(svgNS, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('fill', 'none');
-  svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', '3.4');
-  svg.setAttribute('stroke-linecap', 'round');
-  svg.setAttribute('stroke-linejoin', 'round');
-  const path = document.createElementNS(svgNS, 'polyline');
-  path.setAttribute('points', '20 6 9 17 4 12');
-  svg.appendChild(path);
+  svg.setAttribute('viewBox', '0 0 40 40');
+  svg.setAttribute('aria-hidden', 'true');
+
+  const seal = document.createElementNS(svgNS, 'path');
+  seal.setAttribute(
+    'd',
+    'M18.22 2.70Q20.00 1.00 21.78 2.70Q23.56 4.40 25.90 3.64Q28.24 2.88 29.11 5.19Q29.98 7.49 32.42 7.82Q34.85 8.15 34.64 10.61Q34.42 13.06 36.47 14.41Q38.52 15.77 37.26 17.89Q36.00 20.00 37.26 22.11Q38.52 24.23 36.47 25.59Q34.42 26.94 34.64 29.39Q34.85 31.85 32.42 32.18Q29.98 32.51 29.11 34.81Q28.24 37.12 25.90 36.36Q23.56 35.60 21.78 37.30Q20.00 39.00 18.22 37.30Q16.44 35.60 14.10 36.36Q11.76 37.12 10.89 34.81Q10.02 32.51 7.58 32.18Q5.15 31.85 5.36 29.39Q5.58 26.94 3.53 25.59Q1.48 24.23 2.74 22.11Q4.00 20.00 2.74 17.89Q1.48 15.77 3.53 14.41Q5.58 13.06 5.36 10.61Q5.15 8.15 7.58 7.82Q10.02 7.49 10.89 5.19Q11.76 2.88 14.10 3.64Q16.44 4.40 18.22 2.70Z'
+  );
+  seal.setAttribute('fill', '#00a8ff');
+  svg.appendChild(seal);
+
+  const check = document.createElementNS(svgNS, 'path');
+  check.setAttribute('d', 'M12.5 20.5L17.5 25.5L28 14.5');
+  check.setAttribute('fill', 'none');
+  check.setAttribute('stroke', '#ffffff');
+  check.setAttribute('stroke-width', '4.4');
+  check.setAttribute('stroke-linecap', 'round');
+  check.setAttribute('stroke-linejoin', 'round');
+  svg.appendChild(check);
+
   span.appendChild(svg);
   return span;
 }
