@@ -19,7 +19,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Grand+Hotel&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./styles.css?v=20261227d">
+<link rel="stylesheet" href="./styles.css?v=20261227e">
 </head>
 <body>
 
@@ -51,6 +51,7 @@
         <circle cx="42.5" cy="21.5" r="3.2" fill="#ffffff"/>
       </svg>
       <span class="wordmark">Minstagram</span>
+      <span class="brand-menu-label">Options</span>
       <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
         <polyline points="6 9 12 15 18 9"></polyline>
       </svg>
@@ -164,8 +165,9 @@
 
     <!-- TAB VIEW 4: MESSAGES (LIVE INBOX + REAL-TIME THREAD) -->
     <section id="view-messages" class="tab-view" hidden aria-label="Direct messages">
-      <!-- Inbox panel -->
-      <div id="dm-inbox-panel">
+      <div class="dm-shell">
+        <!-- Inbox panel -->
+        <div id="dm-inbox-panel">
         <div class="view-topbar">
           <h2 class="view-topbar-title" id="dm-inbox-handle">Messages</h2>
           <button type="button" class="icon-btn" id="dm-new-btn" aria-label="Browse people to message">
@@ -243,6 +245,19 @@
           <input type="text" id="dm-input" name="message" maxlength="500" placeholder="Message..." enterkeyhint="send" />
           <button type="submit" id="dm-send-btn" class="dm-send-btn">Send</button>
         </form>
+      </div>
+
+      <!-- Desktop split-pane empty state -->
+      <div id="dm-desktop-empty" class="dm-desktop-empty" hidden>
+        <div class="empty-circle-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
+            <line x1="22" y1="2" x2="11" y2="13"></line>
+            <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+          </svg>
+        </div>
+        <h3>Your messages</h3>
+        <p>Select a chat or person on the left to send a real-time message.</p>
+      </div>
       </div>
     </section>
 
@@ -409,18 +424,29 @@
     <button type="button" class="banner-close" id="dismiss-banner-btn" aria-label="Dismiss banner">×</button>
   </div>
 
-  <!-- Fixed Bottom Navigation Bar (5 icons) -->
+  <!-- Responsive Navigation (Bottom Bar on mobile, Left Sidebar on laptop/PC) -->
   <nav class="bottom-nav" aria-label="Minstagram navigation">
+    <button type="button" class="sidebar-brand" data-switch-tab="feed" aria-label="Minstagram home">
+      <svg class="brand-icon" viewBox="0 0 64 64" aria-hidden="true">
+        <rect width="64" height="64" rx="16" fill="url(#igLogoGrad)"/>
+        <rect x="14" y="14" width="36" height="36" rx="10" fill="none" stroke="#ffffff" stroke-width="4.5"/>
+        <circle cx="32" cy="32" r="8.5" fill="none" stroke="#ffffff" stroke-width="4.5"/>
+        <circle cx="42.5" cy="21.5" r="3.2" fill="#ffffff"/>
+      </svg>
+      <span class="sidebar-wordmark">Minstagram</span>
+    </button>
     <button type="button" class="nav-tab is-active" data-tab="feed" aria-label="Home" aria-current="page">
       <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
         <path d="M12 3.2L3 10.6V21h6.5v-6h5v6H21V10.6L12 3.2z"></path>
       </svg>
+      <span class="nav-label">Home</span>
     </button>
     <button type="button" class="nav-tab" data-tab="explore" aria-label="Explore">
       <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
         <circle cx="11" cy="11" r="7.5"></circle>
         <line x1="20.5" y1="20.5" x2="16.4" y2="16.4"></line>
       </svg>
+      <span class="nav-label">Explore</span>
     </button>
     <button type="button" class="nav-tab" data-tab="reels" aria-label="Videos disabled">
       <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round">
@@ -428,6 +454,7 @@
         <polygon points="10 8.5 16 12 10 15.5 10 8.5"></polygon>
         <line x1="3" y1="3" x2="21" y2="21" stroke="#ff3040" stroke-width="2.1"></line>
       </svg>
+      <span class="nav-label">Reels</span>
     </button>
     <button type="button" class="nav-tab" id="nav-messages-btn" data-tab="messages" aria-label="Messages">
       <span class="nav-icon-wrap">
@@ -437,9 +464,11 @@
         </svg>
         <span id="nav-dm-dot" class="nav-unread-dot" hidden aria-hidden="true"></span>
       </span>
+      <span class="nav-label">Messages</span>
     </button>
     <button type="button" class="nav-tab" data-tab="profile" aria-label="Profile">
       <span class="nav-avatar" id="nav-avatar">?</span>
+      <span class="nav-label">Profile</span>
     </button>
   </nav>
 </div>
@@ -725,6 +754,6 @@
 <!-- Toast container -->
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-<script type="module" src="./app.js?v=20261227d"></script>
+<script type="module" src="./app.js?v=20261227e"></script>
 </body>
 </html>

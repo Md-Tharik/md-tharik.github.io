@@ -200,6 +200,8 @@ const explorePhotosEmpty = document.getElementById('explore-photos-empty');
 
 const dmInboxPanel = document.getElementById('dm-inbox-panel');
 const dmThreadPanel = document.getElementById('dm-thread-panel');
+const dmDesktopEmpty = document.getElementById('dm-desktop-empty');
+const dmSplitMq = window.matchMedia('(min-width: 960px)');
 const dmSignedOut = document.getElementById('dm-signed-out');
 const dmSignedIn = document.getElementById('dm-signed-in');
 const dmSearchInput = document.getElementById('dm-search-input');
@@ -2389,6 +2391,7 @@ function renderMessagesInbox() {
   document.getElementById('dm-inbox-handle').textContent = own.signedIn ? own.handle.replace(/^@/, '') : 'Messages';
   dmSignedOut.hidden = own.signedIn;
   dmSignedIn.hidden = !own.signedIn;
+  syncDmSplitLayout();
   if (!own.signedIn) return;
 
   dmStatusNote.hidden = !dmErrorMsg;
@@ -2512,12 +2515,31 @@ function detachThreadMessages() {
   if (unsubThread) { unsubThread(); unsubThread = null; }
 }
 
+function syncDmSplitLayout() {
+  const isDesktop = dmSplitMq.matches;
+  const hasThread = Boolean(activePeer);
+  if (isDesktop) {
+    dmInboxPanel.hidden = false;
+    dmThreadPanel.hidden = !hasThread;
+    if (dmDesktopEmpty) dmDesktopEmpty.hidden = hasThread || !currentUser;
+  } else {
+    dmInboxPanel.hidden = hasThread;
+    dmThreadPanel.hidden = !hasThread;
+    if (dmDesktopEmpty) dmDesktopEmpty.hidden = true;
+  }
+}
+
+if (typeof dmSplitMq.addEventListener === 'function') {
+  dmSplitMq.addEventListener('change', syncDmSplitLayout);
+} else if (typeof dmSplitMq.addListener === 'function') {
+  dmSplitMq.addListener(syncDmSplitLayout);
+}
+
 function closeThread() {
   if (unsubConvDoc) { unsubConvDoc(); unsubConvDoc = null; }
   detachThreadMessages();
   activePeer = null;
-  dmThreadPanel.hidden = true;
-  dmInboxPanel.hidden = false;
+  syncDmSplitLayout();
 }
 
 function attachThreadMessages(convId, peer) {
@@ -2566,8 +2588,7 @@ function openThread(peer) {
   detachThreadMessages();
 
   activePeer = findUserProfileData(peer.uid, peer);
-  dmInboxPanel.hidden = true;
-  dmThreadPanel.hidden = false;
+  syncDmSplitLayout();
   refreshActiveThreadHeader();
 
   dmInput.disabled = false;
