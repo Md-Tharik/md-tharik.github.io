@@ -140,6 +140,12 @@ REVOKE ALL ON public.profiles, public.posts, public.post_likes, public.comments,
 GRANT SELECT ON public.profiles, public.posts, public.post_likes, public.comments, public.follows
   TO anon, authenticated;
 
+-- Explicitly grant full DML access to service_role for the verified Edge Function `minstagram-api`
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+  public.profiles, public.posts, public.post_likes, public.comments, public.follows,
+  public.saved_posts, public.conversations, public.messages
+  TO service_role;
+
 -- Explicit public SELECT policies
 DROP POLICY IF EXISTS "Public read profiles" ON public.profiles;
 CREATE POLICY "Public read profiles" ON public.profiles

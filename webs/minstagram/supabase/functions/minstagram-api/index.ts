@@ -578,7 +578,14 @@ Deno.serve(async (req: Request) => {
 
     return errRes(req, `Unknown action: ${action}`, 400);
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Unexpected server error.';
+    let msg = 'Unexpected server error.';
+    if (err instanceof Error && err.message) {
+      msg = err.message;
+    } else if (err && typeof err === 'object' && 'message' in err && typeof (err as { message: unknown }).message === 'string') {
+      const e = err as { code?: string; message: string; details?: string };
+      msg = e.code ? `${e.message} (${e.code})` : e.message;
+    }
+    console.error('[minstagram-api error]', msg, err);
     return errRes(req, msg, 500);
   }
 });

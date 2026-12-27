@@ -1334,7 +1334,10 @@ function openSharePostDialog(post) {
         fillAvatarNode(av, person.photoURL || '', (person.displayName || 'M').charAt(0).toUpperCase(), person.displayName);
         left.appendChild(av);
         const meta = el('div', 'account-row-meta');
-        meta.appendChild(el('span', 'account-row-handle-line', String(person.handle || '@member').replace(/^@/, '')));
+        const nameLine = el('span', 'account-row-handle-line');
+        nameLine.appendChild(document.createTextNode(String(person.handle || '@member').replace(/^@/, '')));
+        if (person.mintVerified) nameLine.appendChild(createVerifiedBadge(false));
+        meta.appendChild(nameLine);
         meta.appendChild(el('span', 'account-row-sub', person.displayName || 'Member'));
         left.appendChild(meta);
         row.appendChild(left);
@@ -2243,6 +2246,12 @@ async function loadAndRenderComments(post) {
       openUserProfile(c.uid);
     });
     line.appendChild(authorBtn);
+    if (author.mintVerified) {
+      const vBadge = createVerifiedBadge(false);
+      vBadge.style.verticalAlign = 'middle';
+      vBadge.style.marginInlineEnd = '5px';
+      line.appendChild(vBadge);
+    }
     line.appendChild(document.createTextNode(c.text));
     body.appendChild(line);
 
@@ -2911,20 +2920,28 @@ function incrementCelebrity(amount) {
     badgeState.mintVerified = true;
     stopMic();
     saveBadgeCache(currentUser.uid, badgeState);
-    syncUserProfileToSupabase({ celebrityCount: 100, mintVerified: true })
-      .then(() => { renderPosts(); renderExplore(); renderProfile(); })
-      .catch(() => {});
     updateVerifyUI();
     renderPosts();
     playFanfare();
     fireConfetti();
-    showToast('Unlocked: Scalloped Verified Badge ✓', 4000);
+    syncUserProfileToSupabase({ celebrityCount: 100, mintVerified: true })
+      .then(() => {
+        renderStories();
+        renderPosts();
+        renderExplore();
+        renderProfile();
+        showToast('Verified badge saved and visible to everyone ✓', 4000);
+      })
+      .catch((err) => {
+        showToast(`Unlocked locally, but failed to save badge publicly: ${friendlyError('verification', err)}`, 5000);
+      });
     return;
   }
   saveBadgeCache(currentUser.uid, badgeState);
   updateVerifyUI();
   if (badgeState.celebrityCount % 10 === 0) {
-    syncUserProfileToSupabase({ celebrityCount: badgeState.celebrityCount }).catch(() => {});
+    syncUserProfileToSupabase({ celebrityCount: badgeState.celebrityCount })
+      .catch(() => {});
   }
 }
 
@@ -3187,7 +3204,11 @@ if (auth) {
     if (currentUser) {
       badgeState = loadBadgeCache(currentUser.uid);
       startPrivatePolling();
-      try { await syncUserProfileToSupabase(); } catch (err) {}
+      try {
+        await syncUserProfileToSupabase();
+      } catch (err) {
+        showToast(`Could not sync profile: ${friendlyError('profile sync', err)}`, 4500);
+      }
       loadPrivateSaved();
       loadPrivateConversations();
       flushPendingAuthActions();
